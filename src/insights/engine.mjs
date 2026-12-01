@@ -81,35 +81,56 @@ function textLengthOf(content) {
   for (const block of content) if (record(block) && typeof block.text === 'string') total += block.text.length;
   return total;
 }
-function toolStatRow(s, name) {
-  let row = s.toolStats.find(t => t.name === name);
-  if (!row) { row = emptyToolStat(name); s.toolStats.push(row); }
-  return row;
+function cowSurface(s, orig) {
+  return s.surface === orig.surface ? (s.surface = { ...s.surface }) : s.surface;
 }
-function skillStatRow(s, name) {
-  let row = s.skillStats.find(t => t.name === name);
-  if (!row) { row = emptySkillStat(name); s.skillStats.push(row); }
-  return row;
+function cowOpen(s, orig) {
+  return s.open && s.open === orig.open ? (s.open = { ...s.open }) : s.open;
+}
+function cowTurn(s, orig) {
+  return s.turn && s.turn === orig.turn ? (s.turn = { ...s.turn }) : s.turn;
+}
+function cowTurnStats(s, orig) {
+  const t = cowTurn(s, orig);
+  if (!t) return null;
+  return t.stats === orig.turn?.stats ? (t.stats = { ...t.stats }) : t.stats;
+}
+function toolStatRow(s, orig, name) {
+  const idx = s.toolStats.findIndex(t => t.name === name);
+  if (s.toolStats === orig.toolStats) s.toolStats = s.toolStats.slice();
+  if (idx < 0) { const row = emptyToolStat(name); s.toolStats.push(row); return row; }
+  if (s.toolStats[idx] === orig.toolStats[idx]) s.toolStats[idx] = { ...s.toolStats[idx] };
+  return s.toolStats[idx];
+}
+function skillStatRow(s, orig, name) {
+  const idx = s.skillStats.findIndex(t => t.name === name);
+  if (s.skillStats === orig.skillStats) s.skillStats = s.skillStats.slice();
+  if (idx < 0) { const row = emptySkillStat(name); s.skillStats.push(row); return row; }
+  if (s.skillStats[idx] === orig.skillStats[idx]) s.skillStats[idx] = { ...s.skillStats[idx] };
+  return s.skillStats[idx];
 }
 /** At a step boundary, charge its settled usage to every call the step produced. */
-function flushStepCalls(s, turn, step) {
+function flushStepCalls(s, orig, turn, step) {
   const st = s.stepTokens;
   const calls = s.stepCalls;
   s.stepCalls = [];
   if (!st || st.turn !== turn || st.step !== step || !calls.length) return;
   for (const c of calls) {
-    toolStatRow(s, c.name).stepTokens += st.tokens;
-    if (c.skillName) skillStatRow(s, c.skillName).stepTokens += st.tokens;
+    toolStatRow(s, orig, c.name).stepTokens += st.tokens;
+    if (c.skillName) skillStatRow(s, orig, c.skillName).stepTokens += st.tokens;
   }
 }
-function modelRow(s, route) {
+function modelRow(s, orig, route) {
   const effort = typeof route?.effort === 'string' ? route.effort : null;
-  let row = s.models.find(m => m.provider === route.provider && m.model === route.model && (m.effort ?? null) === effort);
-  if (!row) {
-    row = { provider: route.provider, model: route.model, ...(effort ? { effort } : {}), ...emptyStats() };
+  const idx = s.models.findIndex(m => m.provider === route.provider && m.model === route.model && (m.effort ?? null) === effort);
+  if (s.models === orig.models) s.models = s.models.slice();
+  if (idx < 0) {
+    const row = { provider: route.provider, model: route.model, ...(effort ? { effort } : {}), ...emptyStats() };
     s.models.push(row);
+    return row;
   }
-  return row;
+  if (s.models[idx] === orig.models[idx]) s.models[idx] = { ...s.models[idx] };
+  return s.models[idx];
 }
 /* ---- 上下文水面（估算）：归因、定价、append/replace ---- */
 const CHARS_PER_TOKEN = 4; // 与 dsh-token-meter 相同的固定密度启发式
@@ -167,8 +188,11 @@ function surfaceDiff(now, before) {
 function surfaceMessageOf(event) {
   return event.type === 'user/message' ? event.data : event.data.message;
 }
-function dropNodes(s, nodes) {
-  for (const n of nodes) s.surface[n.bucket] = Math.max(0, s.surface[n.bucket] - n.tokens);
+function dropNodes(surface, nodes, start, end) {
+  for (let i = start; i < end; i++) {
+    const n = nodes[i];
+    surface[n.bucket] = Math.max(0, surface[n.bucket] - n.tokens);
+  }
 }
 /**
  * Positional range `[from, to]` a `replace` shadows in `s.surfaceNodes`.
@@ -185,12 +209,13 @@ function replacedRange(nodes, op) {
   if (from >= 0) return to >= from ? [from, to] : null;
   return [0, to];
 }
-function applySurface(s, event, cap = SURFACE_NODE_CAP) {
+function applySurface(s, orig, event, cap = SURFACE_NODE_CAP) {
   const message = surfaceMessageOf(event);
   const tokens = priceMessage(message);
   const bucket = bucketFor(event.type, message);
   // Zero-priced nodes (an empty system head) still hold a position a later replace may name.
   const node = { seq: event.seq, bucket, tokens };
+  const surface = cowSurface(s, orig);
   const op = event.surfaceOp ?? event.data.surfaceOp;
   const range = record(op) && op.op === 'replace' && count(op.startSeq) && count(op.endSeq)
     ? replacedRange(s.surfaceNodes, op) : undefined;
@@ -198,49 +223,88 @@ function applySurface(s, event, cap = SURFACE_NODE_CAP) {
     const [from, to] = range;
     // Part of the range lies outside the retained nodes: the total can no longer be complete.
     if (s.surfaceNodes[from]?.seq !== op.startSeq) s.surfacePartial = true;
-    dropNodes(s, s.surfaceNodes.slice(from, to + 1));
-    s.surfaceNodes.splice(from, Math.max(0, to - from + 1), node);
-  } else {
-    if (range === null) s.surfacePartial = true;
-    s.surfaceNodes.push(node);
+    dropNodes(surface, s.surfaceNodes, from, to + 1);
+    const next = s.surfaceNodes.slice();
+    next.splice(from, Math.max(0, to - from + 1), node);
+    // Charge before the cap trim. A replace can insert the new node at the front,
+    // and the trim then drops it; adding afterwards would leave its tokens behind.
+    surface[bucket] += tokens;
+    if (next.length > cap) {
+      const overflow = next.length - cap;
+      dropNodes(surface, next, 0, overflow);
+      s.surfaceNodes = next.slice(overflow);
+      s.surfacePartial = true;
+    } else {
+      s.surfaceNodes = next;
+    }
+    return;
   }
-  // Charge before the cap trim. A replace can insert the new node at the front,
-  // and the trim then drops it; adding afterwards would leave its tokens behind.
-  s.surface[bucket] += tokens;
-  if (s.surfaceNodes.length > cap) {
-    dropNodes(s, s.surfaceNodes.slice(0, s.surfaceNodes.length - cap));
-    s.surfaceNodes = s.surfaceNodes.slice(-cap);
+  if (range === null) s.surfacePartial = true;
+  surface[bucket] += tokens;
+  const overflow = s.surfaceNodes.length + 1 - cap;
+  if (overflow > 0) {
+    if (overflow <= s.surfaceNodes.length) {
+      dropNodes(surface, s.surfaceNodes, 0, overflow);
+      const next = s.surfaceNodes.slice(overflow);
+      next.push(node);
+      s.surfaceNodes = next;
+    } else {
+      dropNodes(surface, s.surfaceNodes, 0, s.surfaceNodes.length);
+      surface[bucket] = Math.max(0, surface[bucket] - tokens);
+      s.surfaceNodes = [];
+    }
     s.surfacePartial = true;
+  } else {
+    const next = s.surfaceNodes.slice();
+    next.push(node);
+    s.surfaceNodes = next;
   }
 }
-function books(s, route = s.route) { return [s.totals, modelRow(s, route), ...(s.turn ? [s.turn.stats] : [])]; }
-function creditDay(s, time, route, u) {
+function books(s, orig, route = s.route) {
+  const totals = s.totals === orig.totals ? (s.totals = { ...s.totals }) : s.totals;
+  const turnStats = cowTurnStats(s, orig);
+  return [totals, modelRow(s, orig, route), ...(turnStats ? [turnStats] : [])];
+}
+function creditDay(s, orig, time, route, u) {
   const start = Math.floor(time / SLOT_MS) * SLOT_MS;
-  let day = s.days.find(d => d.start === start);
-  if (!day) {
-    day = { start, tokens: 0, models: [] };
-    s.days.push(day);
-    s.days.sort((a, b) => a.start - b.start);
-  }
-  day.tokens += u.tokens;
+  const len = s.days.length;
+  // Monotonic timestamps hit the tail slot in O(1) without scanning all SLOT_CAP entries.
+  const idx = len > 0 && s.days[len - 1].start === start ? len - 1 : s.days.findIndex(d => d.start === start);
   const effort = typeof route?.effort === 'string' ? route.effort : null;
-  let row = day.models.find(m => m.provider === route.provider && m.model === route.model && (m.effort ?? null) === effort);
-  if (!row) { row = { provider: route.provider, model: route.model, ...(effort ? { effort } : {}), tokens: 0 }; day.models.push(row); }
-  row.tokens += u.tokens;
-  if (s.days.length > SLOT_CAP) s.days = s.days.slice(s.days.length - SLOT_CAP);
+  const row = { provider: route.provider, model: route.model, ...(effort ? { effort } : {}), tokens: u.tokens };
+  if (idx < 0) {
+    const day = { start, tokens: u.tokens, models: [row] };
+    const inOrder = len === 0 || start >= s.days[len - 1].start;
+    const base = inOrder && len >= SLOT_CAP ? s.days.slice(len + 1 - SLOT_CAP) : s.days.slice();
+    base.push(day);
+    if (!inOrder) {
+      base.sort((a, b) => a.start - b.start);
+      if (base.length > SLOT_CAP) base.splice(0, base.length - SLOT_CAP);
+    }
+    s.days = base;
+    return;
+  }
+  if (s.days === orig.days) s.days = s.days.slice();
+  const prevDay = s.days[idx];
+  const day = prevDay === orig.days[idx] ? { ...prevDay, models: prevDay.models.slice() } : prevDay;
+  s.days[idx] = day;
+  day.tokens += u.tokens;
+  const mIdx = day.models.findIndex(m => m.provider === route.provider && m.model === route.model && (m.effort ?? null) === effort);
+  if (mIdx < 0) day.models.push(row);
+  else day.models[mIdx] = { ...day.models[mIdx], tokens: day.models[mIdx].tokens + u.tokens };
 }
 function begin(s, d, time, uncertain = false) {
   s.open = { turn: d.turn, step: d.step, start: uncertain ? null : time, first: null,
     reasoningFirst: null, reasoningLast: null, lastContentAt: null, usage: null, route: { ...s.route } };
 }
-function settle(s, time, usage, source, surfaceSnapshot = null) {
+function settle(s, orig, time, usage, source, surfaceSnapshot = null) {
   const a = s.open;
   if (!a) return;
   const route = record(source) && typeof source.provider === 'string' && typeof source.model === 'string'
     ? { provider: source.provider, model: source.model, ...(a.route?.effort ? { effort: a.route.effort } : {}) } : a.route;
   s.route = route;
   const u = usage === undefined || usage === null ? a.usage : normalizeUsage(usage);
-  for (const b of books(s, route)) {
+  for (const b of books(s, orig, route)) {
     b.calls++;
     if (a.start !== null) { b.timedCalls++; b.modelMs += elapsed(a.start, time); }
     if (a.start !== null && a.first !== null) { b.firstSamples++; b.firstMs += elapsed(a.start, a.first); }
@@ -257,22 +321,27 @@ function settle(s, time, usage, source, surfaceSnapshot = null) {
   // Same guard as the books above: usage is credited once per settlement, so a
   // replayed event that already settled cannot reach here a second time.
   if (u) {
-    creditDay(s, time, route, u);
+    creditDay(s, orig, time, route, u);
     // The prompt snapshot predates this event's own append (e.g. the assistant
     // message the request produced), so "这发装了什么" stays a prompt, not a
     // prompt-plus-response. Non-surface settles pass null and read live state.
     const surface = surfaceSnapshot ?? surfaceTotals(s);
-    s.requests.push({
+    const req = {
       turn: a.turn, step: a.step, seq: s.seq, endedAt: time, route: { ...route }, usage: u,
       firstMs: a.start === null || a.first === null ? null : elapsed(a.start, a.first),
       modelMs: a.start === null ? null : elapsed(a.start, time),
       reasoningMs: a.reasoningFirst === null || a.reasoningLast === null ? null : elapsed(a.reasoningFirst, a.reasoningLast),
       surface, delta: surfaceDiff(surface, s.lastSurface),
-    });
-    if (s.requests.length > REQUEST_CAP) s.requests = s.requests.slice(-REQUEST_CAP);
+    };
+    const nextRequests = s.requests.length >= REQUEST_CAP ? s.requests.slice(s.requests.length + 1 - REQUEST_CAP) : s.requests.slice();
+    nextRequests.push(req);
+    s.requests = nextRequests;
     s.lastSurface = surface;
   }
-  if (u && s.stepTokens) s.stepTokens.tokens += u.tokens;
+  if (u && s.stepTokens) {
+    if (s.stepTokens === orig.stepTokens) s.stepTokens = { ...s.stepTokens };
+    s.stepTokens.tokens += u.tokens;
+  }
   s.open = null;
 }
 function applyChunk(open, chunk, time) {
@@ -322,9 +391,7 @@ export function reduceEvent(state, event, options) {
     // Inherited-prefix events are skipped by design; surface tracking only
     // notes that the estimate may undercount rather than replaying them.
     if (!isSurface || state.surfacePartial) return state;
-    const marked = structuredClone(state);
-    marked.surfacePartial = true;
-    return marked;
+    return { ...state, surfacePartial: true };
   }
   const passesGuards =
     (NO_TURN_GUARD.has(event.type) || count(d.turn)) &&
@@ -332,21 +399,22 @@ export function reduceEvent(state, event, options) {
     ((event.type !== 'assistant/attempt' && event.type !== 'assistant/message') || d.stream === undefined || Array.isArray(d.stream)) &&
     (event.type !== 'assistant/attempt' || (!!state.open && state.open.turn === d.turn && state.open.step === d.step));
   if (!passesGuards && !isSurface) return state;
-  const s = structuredClone(state);
+  // Shallow copy-on-write avoids O(n^2) structuredClone across large sessions (#56).
+  const s = { ...state };
   // Do not invent surfaceRev on a legacy row: the marker means this process created the state.
   if (s.surfaceRev !== 1) s.surfacePartial = true;
   s.seq = event.seq; s.updatedAt = event.time;
   const surfaceBefore = isSurface ? surfaceTotals(s) : null;
-  if (isSurface) applySurface(s, event, cap);
+  if (isSurface) applySurface(s, state, event, cap);
   if (!passesGuards) return s;
   if (event.type === 'request/header') {
-    s.surface.tools = priceTools(d.header);
+    cowSurface(s, state).tools = priceTools(d.header);
     const config = d.header?.config;
     if (typeof config?.provider === 'string' && typeof config.model === 'string') {
       const effort = typeof config.reasoningEffort === 'string' ? config.reasoningEffort : null;
       s.route = { provider: config.provider, model: config.model, ...(effort ? { effort } : {}) };
-      if (s.open) s.open.route = { ...s.route };
-      if (s.turn) s.turn.route = { ...s.route };
+      if (s.open) cowOpen(s, state).route = { ...s.route };
+      if (s.turn) cowTurn(s, state).route = { ...s.route };
     }
   } else if (event.type === 'request/context') {
     if (count(d.contextWindow)) s.contextWindow = d.contextWindow;
@@ -360,47 +428,53 @@ export function reduceEvent(state, event, options) {
     const kind = d.source?.kind;
     if (kind === 'user') s.prompts++;
     else if (kind === 'skill-invocation' && typeof d.source?.name === 'string' && d.source.name) {
-      const skill = skillStatRow(s, d.source.name);
+      const skill = skillStatRow(s, state, d.source.name);
       skill.userCalls++; skill.lastSeen = event.time;
       skill.injectedChars += textLengthOf(d.content);
     }
   } else if (event.type === 'turn/start') {
-    if (s.open) settle(s, event.time, null, null);
+    if (s.open) settle(s, state, event.time, null, null);
     s.turn = { number: d.turn, startedAt: event.time, endedAt: null, steps: 0, stats: emptyStats(), route: { ...s.route } };
     s.previousFailure = null; s.tools = []; s.stepTokens = null; s.stepCalls = [];
   } else if (event.type === 'step/start') {
-    if (s.open) settle(s, event.time, null, null);
-    if (s.stepTokens && s.turn && s.stepTokens.turn === s.turn.number) flushStepCalls(s, s.stepTokens.turn, s.stepTokens.step);
+    if (s.open) settle(s, state, event.time, null, null);
+    if (s.stepTokens && s.turn && s.stepTokens.turn === s.turn.number) flushStepCalls(s, state, s.stepTokens.turn, s.stepTokens.step);
     begin(s, d, event.time);
-    if (s.turn) s.turn.steps++;
+    if (s.turn) cowTurn(s, state).steps++;
     s.stepTokens = { turn: d.turn, step: d.step, tokens: 0 };
   } else if (event.type === 'assistant/attempt') {
-    applyStream(s.open, d.stream);
+    applyStream(cowOpen(s, state), d.stream);
   } else if (event.type === 'assistant/message') {
     if (s.open?.turn === d.turn && s.open.step === d.step) {
-      applyStream(s.open, d.stream);
-      settle(s, event.time, d.usage, d.message?.source, surfaceBefore);
+      applyStream(cowOpen(s, state), d.stream);
+      settle(s, state, event.time, d.usage, d.message?.source, surfaceBefore);
     }
   } else if (event.type === 'llm/retry') {
     if (s.open?.turn === d.turn && s.open.step === d.step) {
-      settle(s, event.time, null, null);
-      for (const b of books(s)) b.retries++;
+      settle(s, state, event.time, null, null);
+      for (const b of books(s, state)) b.retries++;
       begin(s, d, event.time, true);
     }
   } else if (event.type === 'tool/call') {
     const id = d.callId, name = d.name;
     if (typeof id === 'string' && typeof name === 'string' && !s.tools.some(t => t.id === id)) {
       const skillName = name === 'skill' ? skillNameOf(d.arguments) : null;
-      s.tools.push({ id, name, start: event.time, seq: event.seq, step: d.step,
+      const nextTools = s.tools.slice();
+      nextTools.push({ id, name, start: event.time, seq: event.seq, step: d.step,
         route: { ...s.route }, signature: signatureOf(name, d.arguments),
         ...(skillName ? { skillName } : {}) });
-      for (const b of books(s)) b.tools++;
-      const stat = toolStatRow(s, name);
+      s.tools = nextTools;
+      for (const b of books(s, state)) b.tools++;
+      const stat = toolStatRow(s, state, name);
       stat.calls++;
       // Token 归属口径：登记调用名单，该步用量在 step/end 统一结算给名单里每个调用（不拆分）。
-      if (s.stepCalls.length < TURN_LOG_CAP) s.stepCalls.push({ name, ...(skillName ? { skillName } : {}) });
+      if (s.stepCalls.length < TURN_LOG_CAP) {
+        const nextCalls = s.stepCalls.slice();
+        nextCalls.push({ name, ...(skillName ? { skillName } : {}) });
+        s.stepCalls = nextCalls;
+      }
       if (skillName) {
-        const skill = skillStatRow(s, skillName);
+        const skill = skillStatRow(s, state, skillName);
         skill.modelCalls++; skill.lastSeen = event.time;
       }
     }
@@ -410,18 +484,21 @@ export function reduceEvent(state, event, options) {
     const id = block?.toolCallId ?? d.message?.source?.callId;
     const index = s.tools.findIndex(t => t.id === id);
     if (index >= 0) {
-      const t = s.tools.splice(index, 1)[0];
+      const t = s.tools[index];
+      const nextTools = s.tools.slice();
+      nextTools.splice(index, 1);
+      s.tools = nextTools;
       const failed = block?.isError === true || record(d.error);
       const dur = elapsed(t.start, event.time);
-      for (const b of books(s, t.route)) { b.toolMs += dur; b.toolErrors += Number(failed); if (t.name === 'bash') b.bashMs = (b.bashMs ?? 0) + dur; }
-      const stat = toolStatRow(s, t.name);
+      for (const b of books(s, state, t.route)) { b.toolMs += dur; b.toolErrors += Number(failed); if (t.name === 'bash') b.bashMs = (b.bashMs ?? 0) + dur; }
+      const stat = toolStatRow(s, state, t.name);
       const resultChars = block ? textLengthOf(block.content) : 0;
       stat.toolMs += dur; stat.errors += Number(failed); stat.resultChars += resultChars;
       if (t.skillName) {
-        const skill = skillStatRow(s, t.skillName);
+        const skill = skillStatRow(s, state, t.skillName);
         skill.toolMs += dur; skill.errors += Number(failed); skill.injectedChars += resultChars;
       }
-      const resultHash = block ? fingerprint({ content: block.content, isError: failed, code: d.error?.code ?? null }) : null;
+      const resultHash = failed && t.signature && block ? fingerprint({ content: block.content, isError: failed, code: d.error?.code ?? null }) : null;
       const prev = s.previousFailure;
       if (failed && t.signature && resultHash) {
         const same = prev?.signature === t.signature && prev?.resultHash === resultHash && prev?.turn === d.turn;
@@ -437,24 +514,29 @@ export function reduceEvent(state, event, options) {
             title: `第 ${d.turn} 轮 · 同一操作连续失败 ${failure.seqs.length} 次`,
             detail: '参数与错误结果指纹相同；这是重复失败证据，不是确定的空转或质量判决。' };
           const old = s.findings.findIndex(f => f.id === id);
-          if (old >= 0) s.findings[old] = finding;
-          else { s.findingCount++; s.findings.push(finding); s.findings = s.findings.slice(-30); }
+          const nextFindings = s.findings.slice();
+          if (old >= 0) nextFindings[old] = finding;
+          else { s.findingCount++; nextFindings.push(finding); }
+          s.findings = nextFindings.length > 30 ? nextFindings.slice(-30) : nextFindings;
         }
       } else s.previousFailure = null;
     }
   } else if (event.type === 'step/end') {
-    if (s.open?.turn === d.turn && s.open.step === d.step) settle(s, event.time, null, null);
-    flushStepCalls(s, d.turn, d.step);
+    if (s.open?.turn === d.turn && s.open.step === d.step) settle(s, state, event.time, null, null);
+    flushStepCalls(s, state, d.turn, d.step);
   } else if (event.type === 'turn/end') {
-    if (s.open) settle(s, event.time, null, null);
+    if (s.open) settle(s, state, event.time, null, null);
     if (s.stepCalls.length && s.stepTokens && s.stepTokens.turn === d.turn) {
-      flushStepCalls(s, s.stepTokens.turn, s.stepTokens.step);
+      flushStepCalls(s, state, s.stepTokens.turn, s.stepTokens.step);
     }
     if (s.turn) {
-      s.turn.endedAt = event.time;
-      s.turns.push({ n: s.turn.number, start: s.turn.startedAt, end: event.time,
-        tokens: s.turn.stats.tokens, tools: s.turn.stats.tools, calls: s.turn.stats.calls });
-      if (s.turns.length > TURN_LOG_CAP) s.turns.splice(0, s.turns.length - TURN_LOG_CAP);
+      const turn = cowTurn(s, state);
+      turn.endedAt = event.time;
+      const row = { n: turn.number, start: turn.startedAt, end: event.time,
+        tokens: turn.stats.tokens, tools: turn.stats.tools, calls: turn.stats.calls };
+      const nextTurns = s.turns.length >= TURN_LOG_CAP ? s.turns.slice(s.turns.length + 1 - TURN_LOG_CAP) : s.turns.slice();
+      nextTurns.push(row);
+      s.turns = nextTurns;
     }
     s.tools = []; s.previousFailure = null;
   }

@@ -330,3 +330,86 @@ test('scanSessions still shows a version 1 cache and passes cwd through', async 
   assert.equal(s.value, legacy);
   assert.equal(t.cwd, '/z'); assert.ok(t.value);
 });
+
+function deepFreeze(value) {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  }
+  return value;
+}
+
+test('reduceEvent keeps copy-on-write purity without mutating prior state (#56)', () => {
+  const rows = [
+    event('request/header', 0, 0, { header: { config: { provider: 'p', model: 'a', reasoningEffort: 'high' }, tools: [{ name: 'bash' }] } }),
+    event('request/context', 1, 10, { provider: 'p', model: 'a', contextWindow: 200000 }),
+    event('system/message', 2, 20, { turn: 0, step: 0, message: { role: 'system', content: [{ type: 'text', text: 'sys' }] } }),
+    event('turn/start', 3, 30, { turn: 1 }),
+    userMsg(4, 'hello'),
+    skillInvoke(5, 'deploy', 'body'),
+    event('step/start', 6, 60, { turn: 1, step: 1 }),
+    event('assistant/attempt', 7, 70, { turn: 1, step: 1, stream: [{ type: 'text-chunks', time0: 70, dt: [], texts: ['hi'] }] }),
+    event('llm/retry', 8, 80, { turn: 1, step: 1 }),
+    complete(9, usage, 'a'),
+    call(10, 'c1'), result(11, 'c1', true, 'denied'),
+    call(12, 'c2'), result(13, 'c2', true, 'denied'),
+    call(14, 'c3'), result(15, 'c3', true, 'denied'),
+    skillCall(16, 'c4', 'deploy'), result(17, 'c4', false, 'ok'),
+    { type: 'user/message', seq: 18, time: 1800, surfaceOp: { op: 'replace', startSeq: 4, endSeq: 15 },
+      data: { id: 'k', role: 'user', source: { kind: 'compact-checkpoint', compactionId: 'cp1' }, content: [{ type: 'text', text: 'sum' }] } },
+    stepEnd(19, 1, 1),
+    turnEnd(20, 1),
+    // Out-of-order earlier slot exercises non-monotonic creditDay sorting under freeze.
+    ...settleAt(21, SLOT_MS * 2, 2, 1, 'a'),
+    ...settleAt(25, SLOT_MS, 3, 1, 'b'),
+  ];
+  let state = deepFreeze(initialState({ id: 'pure' }));
+  for (const row of rows) {
+    const next = reduceEvent(state, row, { surfaceNodeCap: 4 });
+    assert.notEqual(next, state);
+    state = deepFreeze(next);
+  }
+  assert.equal(state.findings.length, 1);
+  assert.equal(state.turns.length, 3);
+  assert.deepEqual(state.days.map(d => d.start), [0, SLOT_MS, SLOT_MS * 2]);
+  assert.equal(state.surfaceNodes.length, 4);
+  // Skipped surface event on frozen state stays pure too.
+  const skipped = reduceEvent(deepFreeze(initialState({ id: 'fork' }, 5)), userMsg(2, 'old'));
+  assert.equal(skipped.surfacePartial, true);
+});
+
+test('folding 50,000 events stays linear without O(n^2) stalling (#56)', () => {
+  const target = 50000;
+  const rows = [event('request/header', 0, 0, { header: { config: { provider: 'p', model: 'a' } } })];
+  let seq = 1, turn = 0;
+  while (rows.length < target) {
+    turn++;
+    rows.push(event('turn/start', seq++, seq * 100, { turn }));
+    for (let step = 1; step <= 4 && rows.length < target - 6; step++) {
+      rows.push(event('step/start', seq++, seq * 100, { turn, step }));
+      rows.push(event('assistant/attempt', seq++, seq * 100, { turn, step, stream: [{ type: 'text-chunks', time0: seq * 100, dt: [], texts: ['hi'] }] }));
+      rows.push({
+        type: 'assistant/message', seq: seq++, time: seq * 100, surfaceOp: 'append',
+        data: { turn, step, usage, message: { role: 'assistant', source: { kind: 'model', provider: 'p', model: 'a' }, content: [{ type: 'text', text: 'ok' }] } },
+      });
+      const cid = `c${seq}`;
+      rows.push(event('tool/call', seq++, seq * 100, { turn, step, callId: cid, name: 'bash', arguments: JSON.stringify({ command: `echo ${seq}` }) }));
+      rows.push({
+        type: 'tool/result', seq: seq++, time: seq * 100, surfaceOp: 'append',
+        data: { turn, step, message: { id: `m${seq}`, role: 'user', source: { kind: 'tool', callId: cid }, content: [{ type: 'tool-result', toolCallId: cid, isError: false, content: [{ type: 'text', text: 'out' }] }] } },
+      });
+      rows.push(event('step/end', seq++, seq * 100, { turn, step }));
+    }
+    rows.push(event('turn/end', seq++, seq * 100, { turn }));
+  }
+  const events = rows.slice(0, target);
+  const started = Date.now();
+  const state = fold(events);
+  const elapsedMs = Date.now() - started;
+  assert.equal(state.surfaceNodes.length, 3000);
+  assert.equal(state.turns.length, 500);
+  assert.equal(state.requests.length, 60);
+  assert.ok(state.totals.calls > 7000);
+  assert.ok(viewOf(state).totals.tokens === state.totals.tokens);
+  assert.ok(elapsedMs < 3000, `expected 50k-event fold under 3000ms, got ${elapsedMs}ms`);
+});
