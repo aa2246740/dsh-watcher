@@ -16,3 +16,4 @@ scripts/normalize-build.mjs
 dshx.yml
 cordis.yml
 cordis.patch.yml
+records
