@@ -130,10 +130,9 @@ Skip this for a normal install. Rebuild the committed `lib/` with **pnpm** after
 ```sh
 pnpm install
 pnpm test
-node scripts/link-harness-dependencies.mjs /path/to/harness
 pnpm build
 ```
 
-`pnpm build` needs a local Harness checkout that can resolve the `@deepseek-ai/dsh-*` peers. Do not use this path to install the plugin.
+A normal `pnpm build` uses the vendored `tools/client-build.js` adapter and `devDependencies`, so it does not need a local Harness checkout. Set `DSHX_HARNESS` only if `tools/client-build.js` is absent, or run `node scripts/link-harness-dependencies.mjs /path/to/harness` only when targeting an unpublished local Harness checkout. Do not use this path to install the plugin.
 
 Watcher waits for the Chat projection on cold sessions before mounting its panel.

@@ -21,7 +21,7 @@ pnpm check:agents
 pnpm build
 ```
 
-`pnpm test` compiles with `tsc`, then runs Vitest in isolated processes and prints `test-suite-duration-ms`. A failed test is retried once (`retry: 1`). `pnpm test:list` lists test names and does not run them. `pnpm test:coverage` enforces the line, function, and branch floors in `vitest.config.mjs`. `pnpm deadcode` compiles `lib/types/` with `tsc` before knip runs: knip maps tests' `lib/types/` imports back to `src/`, so without that step a fresh clone and a tree that has already run `pnpm test` gave different answers. `pnpm boundaries` checks that `observation`, `insights`, and `hub` do not import the client panel.
+`pnpm test` compiles with `tsc`, then runs Vitest in isolated processes and prints `test-suite-duration-ms`. `pnpm test:list` lists test names and does not run them. `pnpm test:coverage` enforces the line, function, and branch floors in `vitest.config.mjs`. `pnpm deadcode` compiles `lib/types/` with `tsc` before knip runs: knip maps tests' `lib/types/` imports back to `src/`, so without that step a fresh clone and a tree that has already run `pnpm test` gave different answers. `pnpm boundaries` checks that `observation`, `insights`, and `hub` do not import the client panel.
 
 `pnpm build` refreshes the committed `lib/` bundle. `tools/client-build.js` is vendored, so a normal build does not need a Harness checkout. Set `DSHX_HARNESS` only when that adapter file is missing.
 
@@ -60,7 +60,7 @@ Functions and variables are camelCase. React components and their files are Pasc
 
 ## Data and logs
 
-Session text, tool output, and token counts stay in the host process. Pricing does not use the network. `src/log.ts` redacts token, key, secret, password, and bearer values before `logInfo` / `logError`. Use those helpers instead of `console.error` on paths that can see a host error. Details are in `docs/data-handling.md`. When the button is missing, the price says 未知, or the plugin should be removed, follow `docs/runbook.md`. The host load line must remain the text `[my-plugins/dsh-watcher] loaded` (`dshx.yml` marker).
+Prohibitions: never send session text, tool output, or token counts outside the host process; pricing must never use the network; never use `console.error` on paths that can see a host error (`src/log.ts` redacts token, key, secret, password, and bearer values before `logInfo` / `logError`). Requires explicit owner approval before running irreversible or external actions: publishing to npm, pushing `v*` release tags, creating GitHub Releases, or mutating a user's live `dsh` Host profile. Details are in `docs/data-handling.md`. When the button is missing, the price says 未知, or the plugin should be removed, follow `docs/runbook.md`. The host load line must remain the text `[my-plugins/dsh-watcher] loaded` (`dshx.yml` marker).
 
 ## While editing
 
@@ -69,3 +69,7 @@ Session text, tool output, and token counts stay in the host process. Pricing do
 - A `TODO`, `FIXME`, `HACK`, or `XXX` must name an issue: `TODO(#12)`. `pnpm check:todos` enforces that.
 - File length and function complexity are capped in `eslint.config.js`.
 - `src/observation` does not import `client`, `hub`, or `insights`. `src/insights` and `src/hub` do not import `client`. `pnpm boundaries` enforces that.
+
+## Current status
+
+Current release is `v0.10.0` (DeepSeek Harness `0.2.2-rc.5`). Current next step: finish `agent-ready` onboarding and remediation on `main`, then collect and implement the owner's upcoming product optimization tasks. No other unreleased feature work is in progress.

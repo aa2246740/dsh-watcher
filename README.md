@@ -130,10 +130,9 @@ dsh plugin --profile web remove dsh-watcher
 ```sh
 pnpm install
 pnpm test
-node scripts/link-harness-dependencies.mjs /path/to/harness
 pnpm build
 ```
 
-`pnpm build` 需要能解析 `@deepseek-ai/dsh-*` peer 的本机 Harness 检出。装插件不要走这条路径。
+普通 `pnpm build` 使用仓库内已提交的适配文件 `tools/client-build.js` 与 `devDependencies`，不需要本机 Harness 检出。仅在 `tools/client-build.js` 缺失时设置 `DSHX_HARNESS`，或需要对接未发布的本地 Harness 检出时再运行 `node scripts/link-harness-dependencies.mjs /path/to/harness`。日常装插件不要走这条路径。
 
 冷会话的 Chat 数据尚未到达时，Watcher 显示等待提示，数据到达后再挂载面板。

@@ -1,0 +1,68 @@
+{
+  "version": 2,
+  "components": [
+    {
+      "id": "dsh-watcher",
+      "paths": [
+        "src/",
+        "lib/",
+        "tests/",
+        "scripts/",
+        "tools/",
+        "pricing/",
+        "package.json",
+        "pnpm-workspace.yaml",
+        "pnpm-lock.yaml",
+        ".npmrc",
+        "tsconfig.json",
+        "vitest.config.mjs",
+        "tsdown.config.ts",
+        "eslint.config.js",
+        ".dependency-cruiser.cjs",
+        "cordis.yml",
+        "cordis.patch.yml",
+        "dshx.yml"
+      ],
+      "type": "library",
+      "product": true,
+      "risk": "reversible",
+      "judge": {
+        "cmd": "node --input-type=module <<'END'\nimport { spawnSync } from 'node:child_process'\nimport { existsSync, mkdtempSync, readFileSync } from 'node:fs'\nimport { tmpdir } from 'node:os'\nimport { join, relative, sep } from 'node:path'\n\nconst tsc = spawnSync('./node_modules/.bin/tsc', ['-p', 'tsconfig.json'], { encoding: 'utf8' })\nif (tsc.stdout) process.stdout.write(tsc.stdout)\nif (tsc.stderr) process.stderr.write(tsc.stderr)\nif (tsc.error) {\n  console.error(tsc.error.message)\n  process.exit(1)\n}\nif ((tsc.status ?? 1) !== 0) process.exit(tsc.status ?? 1)\n\nconst reportPath = join(mkdtempSync(join(tmpdir(), 'watcher-judge-')), 'vitest.json')\nconst args = ['run', '--reporter=json', '--outputFile', reportPath]\nconst only = process.env.AGENT_READY_CASE\nif (only) {\n  const splitAt = only.indexOf('::')\n  const file = splitAt === -1 ? only : only.slice(0, splitAt)\n  const title = splitAt === -1 ? '' : only.slice(splitAt + 2)\n  args.push(file)\n  if (title) args.push('-t', title.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'))\n}\nconst vitest = spawnSync('./node_modules/.bin/vitest', args, { encoding: 'utf8' })\nif (!existsSync(reportPath)) {\n  if (vitest.stdout) process.stdout.write(vitest.stdout)\n  if (vitest.stderr) process.stderr.write(vitest.stderr)\n  if (vitest.error) console.error(vitest.error.message)\n  process.exit(vitest.status ?? 1)\n}\nconst report = JSON.parse(readFileSync(reportPath, 'utf8'))\nconst lines = []\nfor (const file of report.testResults || []) {\n  const rel = relative(process.cwd(), file.name).split(sep).join('/')\n  for (const test of file.assertionResults || []) {\n    const name = `${rel}::${test.title}`\n    if (test.status === 'passed') lines.push(`PASS ${name}`)\n    else if (test.status === 'failed') {\n      const message = String((test.failureMessages && test.failureMessages[0]) || '').split('\\n')[0]\n      lines.push(message ? `FAIL ${name} - ${message}` : `FAIL ${name}`)\n    } else lines.push(`SKIP ${name}`)\n  }\n}\nconsole.log(`COLLECTED ${lines.length}`)\nfor (const line of lines) console.log(line)\nprocess.exit(vitest.status ?? 0)\nEND\n",
+        "timeout_s": 600,
+        "setup_cmd": "npm exec --yes --package=pnpm@12.20.0 -- pnpm install --frozen-lockfile --config.auto-install-peers=false",
+        "env": ["PATH"],
+        "gaps": "AGENTS.md#Interactive check",
+        "safe_in_copy": true
+      },
+      "human_residuals": [
+        {
+          "name": "interactive-check",
+          "source": "AGENTS.md#Interactive check"
+        }
+      ]
+    },
+    {
+      "id": "cursor-hooks",
+      "paths": [".cursor/"],
+      "type": null,
+      "product": false,
+      "risk": "reversible"
+    }
+  ],
+  "must_read": ["AGENTS.md", "README.md"],
+  "knowledge": {
+    "constraints": "AGENTS.md#Data and logs",
+    "decisions": "README.md#本次更新（0.10.0）"
+  },
+  "authority": {
+    "source": "AGENTS.md#Data and logs",
+    "gates": [".husky/pre-commit"]
+  },
+  "alignment_records": "records/",
+  "temp_roots": ["lib/types/", "coverage/"],
+  "budgets": {
+    "must_read_bytes": 27176,
+    "untracked_max": 50,
+    "worktrees_max": 5
+  }
+}

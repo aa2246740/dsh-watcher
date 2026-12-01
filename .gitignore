@@ -12,3 +12,4 @@ build/
 .env.*
 !.env.example
 .test-rerun.json
+records/

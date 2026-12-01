@@ -1,1 +1,5 @@
-pnpm exec lint-staged
+if [ -x ./node_modules/.bin/lint-staged ]; then
+  ./node_modules/.bin/lint-staged
+else
+  pnpm exec lint-staged
+fi

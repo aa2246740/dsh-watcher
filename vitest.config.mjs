@@ -6,7 +6,6 @@ export default defineConfig({
     exclude: ['tests/acceptance/**'],
     fileParallelism: true,
     isolate: true,
-    retry: 1,
     coverage: {
       provider: 'v8',
       reporter: ['text'],
