@@ -52,7 +52,7 @@
   "must_read": ["AGENTS.md", "README.md"],
   "knowledge": {
     "constraints": "AGENTS.md#Data and logs",
-    "decisions": "README.md#本次更新（0.10.0）"
+    "decisions": "README.md#本次更新（0.11.0）"
   },
   "authority": {
     "source": "AGENTS.md#Data and logs",

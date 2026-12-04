@@ -75,7 +75,14 @@ The settings summary and session HUD show **Estimated cost** (not “total value
 
 The interaction contract lives in [DESIGN.md](./DESIGN.md). MIT.
 
-## What's new in 0.10.0
+## What's new in 0.11.0
+
+- Redesigned all six Watcher surfaces: 32×32 session-header trigger, top-right anchored floating work-picture popover with left/bottom/bottom-left viewport-clamped resize handles, Better Sidebar tab with full HUD, compact two-row HUD with expandable `TimingPanel`, `ExecutionInspector` / `RequestInspector` with breadcrumb stepper and per-request cost estimate, and a three-tab Settings page.
+- Inspection adapts to actual popover width (`< 780 px` drill-down vs `>= 780 px` docked side-by-side); alert "定位现场" selects and scrolls directly to the failing step in both itemized and grouped views.
+- Added a structured row-based `PricingEditor` with tab-switch draft preservation and extended `stateVersion: 5` settlement buckets with optional per-bucket breakdown fields so windowed and "全部" views share one ledger while keeping legacy v5 caches compatible and honest.
+- Replaced per-event `structuredClone` in `src/insights/engine.mjs` with copy-on-write (#56) and verified end-to-end on local official DeepSeek Harness `0.2.2-rc.5` Web Host.
+
+## 0.10.0
 
 - Targets official DeepSeek Harness **0.2.2-rc.5** (`dsh-v0.2.2-rc.5`, commit `9c2670d3`). Dev pins are `0.2.2-rc.5`; `@deepseek-ai/cordis` is pinned to `4.1.0` for development and peers on `~4.0.4 || ~4.1.0`.
 - 0.2.2-rc.5 removed `useAnchoredPosition` from the primitives package, and earlier Watcher builds called it unconditionally while rendering the session-header eye button, so on 0.2.2 they threw as soon as a session was shown, without a click. Watcher now carries the same placement logic itself, and one package serves all three Harness lines.

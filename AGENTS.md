@@ -72,4 +72,4 @@ Prohibitions: never send session text, tool output, or token counts outside the 
 
 ## Current status
 
-Current release is `v0.10.0` (DeepSeek Harness `0.2.2-rc.5`). Current next step: finish `agent-ready` onboarding and remediation on `main`, then collect and implement the owner's upcoming product optimization tasks. No other unreleased feature work is in progress.
+Current release is `v0.11.0` (DeepSeek Harness `0.2.2-rc.5`). No unreleased feature work is in progress.
