@@ -75,7 +75,14 @@ dsh plugin --profile web remove dsh-watcher
 
 交互约定在 [DESIGN.md](./DESIGN.md)。MIT。
 
-## 本次更新（0.10.0）
+## 本次更新（0.11.0）
+
+- 统一重构全部六个界面：会话顶栏 32×32 触发按钮、右上角锚定且支持左侧/底边/左下角拖拽缩放的工作图浮窗、Better Sidebar 独立工作图页、紧凑两行 HUD 与可折叠耗时对比面板、带面包屑与单请求估算费用的执行详情与请求透视，以及三标签页设置页（概览与趋势、消耗明细、配置与价格表）。
+- 检视区按浮窗实际宽度在 `< 780 px` 钻取单栏与 `>= 780 px` 双栏停靠间自动切换；在「逐项」与「归类」两种视图下点击告警的「定位现场」均直接选中并滚动到目标步骤。
+- 设置页新增结构化逐行价格表编辑器，切换标签页保留未保存草稿；按日结算桶补充可选分项用量与上报计数（保持 `stateVersion: 5` 向后兼容），时间窗口与「全部」复用同一份窗口账本，历史旧桶按余量摊算并诚实标注近似或未上报。
+- 洞察投影引擎以写时复制替代逐事件 `structuredClone`（#56），并在本地官方 `dsh 0.2.2-rc.5` Web Host 完成 7 项端到端实测验收。
+
+## 0.10.0
 
 - 对齐官方 DeepSeek Harness **0.2.2-rc.5**（`dsh-v0.2.2-rc.5`，commit `9c2670d3`）。开发依赖固定到 `0.2.2-rc.5`，`@deepseek-ai/cordis` 开发版 `4.1.0`、peer `~4.0.4 || ~4.1.0`。
 - 0.2.2-rc.5 的 primitives 删掉了 `useAnchoredPosition`。旧版 Watcher 在渲染会话标题栏的眼睛按钮时就无条件调用它，所以在 0.2.2 上一显示会话就报错，不用点按钮。现在 Watcher 自带同样的定位逻辑，三条 Harness 线用同一个包。
@@ -130,10 +137,9 @@ dsh plugin --profile web remove dsh-watcher
 ```sh
 pnpm install
 pnpm test
-node scripts/link-harness-dependencies.mjs /path/to/harness
 pnpm build
 ```
 
-`pnpm build` 需要能解析 `@deepseek-ai/dsh-*` peer 的本机 Harness 检出。装插件不要走这条路径。
+普通 `pnpm build` 使用仓库内已提交的适配文件 `tools/client-build.js` 与 `devDependencies`，不需要本机 Harness 检出。仅在 `tools/client-build.js` 缺失时设置 `DSHX_HARNESS`，或需要对接未发布的本地 Harness 检出时再运行 `node scripts/link-harness-dependencies.mjs /path/to/harness`。日常装插件不要走这条路径。
 
 冷会话的 Chat 数据尚未到达时，Watcher 显示等待提示，数据到达后再挂载面板。

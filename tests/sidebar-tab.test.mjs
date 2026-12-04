@@ -209,18 +209,22 @@ function observable(value) {
   }
 }
 
-/** Session services Watcher's own context can read. */
-function pluginSources(sessionId) {
+/** Watcher 自身上下文可读取的会话服务，可选注入投影结果用于验证透传。 */
+function pluginSources(sessionId, projectionMap = {}) {
   const chat = {
     legacy: { nodes: [], turnTimings: [], runningCalls: [] },
     timeline: { turnOrder: [] },
   }
+  let loadOlderCalls = 0
   const face = {
-    ...observable({ blank: false, running: false, hasMore: false, loadingOlder: false }),
-    loadOlder: async () => {},
-    projections: { faceOf: () => undefined },
+    ...observable({ blank: false, running: false, hasMore: true, loadingOlder: false }),
+    loadOlder: async () => { loadOlderCalls += 1 },
+    projections: {
+      faceOf: (key) => (key in projectionMap ? observable(projectionMap[key]) : undefined),
+    },
   }
   return {
+    loadOlderCalls: () => loadOlderCalls,
     sessions: {
       binding(id) {
         return id === sessionId ? { session: face } : undefined
@@ -253,8 +257,8 @@ function bareHostCtx() {
   })
 }
 
-function renderTab(descriptor, ctx, sessionId) {
-  const element = descriptor.component({ ctx, scope: { sessionId }, visible: true })
+function renderTab(descriptor, ctx, sessionId, visible = true) {
+  const element = descriptor.component({ ctx, scope: { sessionId }, visible })
   let rendered = element.type(element.props)
   // The ready state is a second component; the waiting state is the div itself.
   if (rendered !== null && typeof rendered === 'object' && typeof rendered.type === 'function') {
@@ -345,4 +349,27 @@ test('a source resolution failure is logged once at debug level', () => {
   assert.equal(log.calls.length, 1)
   assert.match(log.calls[0], /could not read session sources/)
   assert.match(log.calls[0], /cannot get property "uiConversation" without inject/)
+})
+
+test('the sidebar tab forwards watcherInsights and contextPressure without hideInsights', () => {
+  const sidebar = loadSidebar()
+  const sessionId = 'session-insights'
+  const insights = { version: 5, sessionId, totals: { tokens: 1200 }, requests: [] }
+  const contextPressure = { tokens: 800, window: 128000 }
+  const stats = { turns: 2, steps: 5 }
+  const sources = pluginSources(sessionId, {
+    sessionStats: stats,
+    watcherInsights: insights,
+    contextPressure,
+  })
+  const descriptor = sidebar.watcherSidebarDescriptor(sources)
+  const rendered = renderTab(descriptor, bareHostCtx(), sessionId, false)
+  assert.equal(rendered.props['data-watcher-sidebar'], 'picture')
+  const panel = rendered.props.children
+  assert.equal(panel.props.stats, stats)
+  assert.equal(panel.props.insights, insights)
+  assert.equal(panel.props.contextPressure, contextPressure)
+  assert.equal('hideInsights' in panel.props, false)
+  assert.equal(panel.props.live, false)
+  assert.equal(sources.loadOlderCalls(), 0)
 })

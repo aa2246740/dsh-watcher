@@ -9,6 +9,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { logDebug } from '../log.ts'
 import { createCompleteHistoryLoader } from './history-loader.ts'
 import { WorkPicturePanel, useObservedPicture } from './Watcher.tsx'
+import type { InsightsView } from '../insights/projection.ts'
 import type { WatcherSnapshot } from '../observation/fold.ts'
 import css from './Watcher.module.css'
 
@@ -100,8 +101,10 @@ interface WatcherSidebarSources {
   session: ObservableSnapshotLike<WatcherSessionSnapshot>
   status: ObservableSnapshotLike<SessionStatusSnapshot>
   stats: ObservableSnapshotLike<unknown> | undefined
+  insights: ObservableSnapshotLike<unknown> | undefined
+  contextPressure: ObservableSnapshotLike<unknown> | undefined
   face: WatcherSessionFace
-  /** Conversation service the reads above resolved. Not a Cordis context. */
+  /** 解析上述数据源所使用的会话视图服务，不是 Cordis 上下文。 */
   uiConversation: {
     binding: (id: SessionId) => { snapshot: ObservableSnapshotLike<ConversationSnapshot> }
   }
@@ -189,11 +192,15 @@ function resolveSidebarSources(
     const conversation = uiConversation.binding(sessionId).snapshot
     const status = uiSession.sessionStatus
     const stats = face.projections?.faceOf?.('sessionStats')
+    const insights = face.projections?.faceOf?.('watcherInsights')
+    const contextPressure = face.projections?.faceOf?.('contextPressure')
     return {
       conversation,
       session: face,
       status,
       stats,
+      insights,
+      contextPressure,
       face,
       uiConversation,
     }
@@ -215,15 +222,12 @@ function waitingRoot(): ReactNode {
 }
 
 /**
- * The Better Sidebar tab body: the session-header overlay's work picture,
- * ported onto `scope.sessionId` without the portal, the trigger, or the drag
- * frame. Reads the same Session/Conversation stores through their binding
- * faces; the cost/performance HUD and whole-history paging stay explicit (and
- * `visible: false` never starts a load — only the button does).
+ * Better Sidebar 侧边栏页主体：复用会话头浮窗的工作路径与遥测 HUD，
+ * 不挂载 Portal、触发按钮或拖拽外框。保持 visible=false 不启动时钟且不自动翻页。
  */
 export function WatcherSidebarTab({ ctx, ownCtx, sessionId, visible }: {
   ctx: ClientContext
-  /** Watcher's context. Session services are read here before the host ctx. */
+  /** Watcher 自身上下文，优先于宿主上下文读取会话服务。 */
   ownCtx?: ClientContext
   sessionId: SessionId
   visible: boolean
@@ -236,7 +240,10 @@ export function WatcherSidebarTab({ ctx, ownCtx, sessionId, visible }: {
   const sessionSnapshot = useObservableValue(sources?.session)
   const statusMap = useObservableValue(sources?.status)
   const statsValue = useObservableValue(sources?.stats)
+  const insightsValue = useObservableValue(sources?.insights)
+  const contextPressure = useObservableValue(sources?.contextPressure)
   const stats = statsValue as { turns: number; steps: number } | undefined
+  const insights = insightsValue as InsightsView | undefined
   const pendingInteraction: SessionPendingInteractionBase | undefined =
     statusMap?.get(sessionId)?.pendingInteraction
   const chat = conversation?.views?.get('chat')
@@ -264,22 +271,25 @@ export function WatcherSidebarTab({ ctx, ownCtx, sessionId, visible }: {
       visible={visible}
       snapshot={snapshot}
       stats={stats}
+      insights={insights}
+      contextPressure={contextPressure}
       face={sources.face}
     />
   )
 }
 
-function WatcherSidebarReady({ uiConversation, sessionId, visible, snapshot, stats, face }: {
+function WatcherSidebarReady({ uiConversation, sessionId, visible, snapshot, stats, insights, contextPressure, face }: {
   uiConversation: WatcherSidebarSources['uiConversation']
   sessionId: SessionId
   visible: boolean
   snapshot: WatcherSnapshot
   stats: { turns: number; steps: number } | undefined
+  insights: InsightsView | undefined
+  contextPressure: unknown
   face: WatcherSessionFace | undefined
 }): ReactNode {
   const { picture, performanceByTurn } = useObservedPicture(sessionId, snapshot)
-  // The loader exists only while the Session face does; the "载入全部历史"
-  // control is the sole trigger, so a hidden (visible=false) tab never pages.
+  // 仅在用户主动点击「载入全部历史」时触发分页，隐藏态（visible=false）不会自动拉取历史。
   const loadAllHistory = useMemo(
     () => (face === undefined ? undefined : createCompleteHistoryLoader(uiConversation, sessionId, face)),
     [uiConversation, sessionId, face],
@@ -292,8 +302,8 @@ function WatcherSidebarReady({ uiConversation, sessionId, visible, snapshot, sta
         performanceByTurn={performanceByTurn}
         hasMore={snapshot.hasMore}
         stats={stats}
-        insights={undefined}
-        hideInsights
+        insights={insights}
+        contextPressure={contextPressure}
         loadAllHistory={loadAllHistory}
         live={visible}
         domIdPrefix="watcher-side-turn"

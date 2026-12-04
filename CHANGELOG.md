@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0 — 2026-12-04
+
+- Redesign all six Watcher surfaces around the neutral light/dark token grammar: session-header trigger, work-picture floating popover, Better Sidebar Watcher tab, TimingPanel, ExecutionInspector / RequestInspector, and the Settings global insights page.
+- Anchor the floating work-picture popover at the top-right with left, bottom, and bottom-left resize handles clamped inside the viewport, switching cleanly between `< 780 px` single-column drill-down and `>= 780 px` two-column docked inspection even on mid-width screens.
+- Compact the session HUD into a two-row bar with an expandable, scroll-bounded `TimingPanel`, add single-request estimated cost to `RequestInspector`, add navigation breadcrumb and step switcher to `ExecutionInspector`, and fix alert "定位现场" navigation in both itemized and grouped views.
+- Reorganize the Settings page into three persistent tabs ("概览与趋势", "消耗明细", "配置与价格表") with draft preservation across tab switches, a structured row-based `PricingEditor`, sortable model comparison, and unified windowed cost / cache / reasoning accounting.
+- Extend `stateVersion: 5` settlement buckets (`days[].models[]`) with optional per-bucket `calls`, `input`, `output`, `cacheRead`, `cacheWrite`, `cacheReports`, `reasoning`, `reasoningReports`, `modelMs`, `firstMs`, and `firstSamples` fields without breaking existing v5 caches. Windowed and "全部" views share one ledger: legacy buckets without breakdown fields are apportioned from the remaining unattributed session totals, marked approximate when scaled, and excluded from unverified cache or reasoning denominators.
+- Replace per-event `structuredClone` in `src/insights/engine.mjs` with copy-on-write state updates (#56).
+- Verified end-to-end on local official DeepSeek Harness `0.2.2-rc.5` Web Host (header trigger, work-picture HUD, TimingPanel, RequestInspector, ExecutionInspector, left-edge resize, reload restore, and Settings global insights) with zero console or page errors.
+
 ## 0.10.0 — 2026-11-20
 
 - Target official DeepSeek Harness **0.2.2-rc.5** (`dsh-v0.2.2-rc.5`, `@deepseek-ai/dsh@0.2.2-rc.5`, commit `9c2670d3`). Dev pins are `0.2.2-rc.5` and `@deepseek-ai/cordis` `4.1.0`, the version those packages require (`~4.1.0`). The cordis peer is `~4.0.4 || ~4.1.0`.

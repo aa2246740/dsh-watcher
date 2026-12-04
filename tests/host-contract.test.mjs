@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'vitest'
 import { apply, inject } from '../src/dsh-watcher.ts'
 import { initialState, viewOf } from '../src/insights/engine.mjs'
-import { overlayTopMargin, placeBelowAnchor } from '../src/client/anchored-position.ts'
+import { clampOverlayFrame, overlayTopMargin, placeBelowAnchor } from '../src/client/anchored-position.ts'
 
 /**
  * A fake host context. `register` returns what one Harness line returns:
@@ -138,6 +138,11 @@ test('the panel anchors below its trigger and clamps like the retired Harness ho
   assert.equal(overlayTopMargin(12, 40, false, { top: 0, bottom: 4 }, 4), 12)
   assert.equal(overlayTopMargin(80, 40, false), 80)
   assert.equal(overlayTopMargin(12, 40, true), 20)
+  // 拖拽宽至 524x680 后视口缩窄到 320x380，浮窗左缘与底缘仍留在 12px 边距内，缩放手柄不丢失。
+  const shrunk = clampOverlayFrame({ right: 16, top: 48 }, { width: 524, height: 680 }, { width: 320, height: 380 }, 12)
+  assert.deepEqual(shrunk, { right: 12, top: 12, width: 296, height: 356 })
+  assert.equal(320 - shrunk.right - shrunk.width, 12)
+  assert.equal(shrunk.top + shrunk.height, 368)
 })
 
 test('the anchored-position copy carries the DeepSeek MIT notice into the client bundle', async () => {
@@ -180,5 +185,5 @@ test('the client no longer imports primitives that 0.2.2-rc.5 removed', async ()
   const block = source.match(/import \{([^}]*)\} from '@deepseek-ai\/dsh-client-ui-primitives'/)
   assert.ok(block, 'Watcher still imports the injected primitives')
   assert.doesNotMatch(block[1], /\buseAnchoredPosition\b/)
-  assert.match(source, /import \{ useAnchoredPosition \} from '\.\/anchored-position\.ts'/)
+  assert.match(source, /import \{[^}]*\buseAnchoredPosition\b[^}]*\} from '\.\/anchored-position\.ts'/)
 })

@@ -74,6 +74,33 @@ function frameTopMargin(min: number, anchor?: { readonly top: number; readonly b
   return overlayTopMargin(min, clearance, root.hasAttribute('data-fullscreen'), anchor, gap)
 }
 
+/** 拖拽缩放后的浮窗有效几何坐标（锚定右上角 right/top）。 */
+export interface OverlayFrame {
+  right: number
+  top: number
+  width: number
+  height: number
+}
+
+/**
+ * 将拖拽缩放后的浮窗约束在当前视口边距内，
+ * 保证左边缘、下边缘及左下角缩放手柄始终可见且可交互。
+ */
+export function clampOverlayFrame(
+  pos: { right: number; top: number },
+  size: { width: number; height: number },
+  viewport: { width: number; height: number },
+  margin: number,
+): OverlayFrame {
+  const availW = Math.max(1, viewport.width - margin * 2)
+  const availH = Math.max(1, viewport.height - margin * 2)
+  const width = Math.min(Math.max(1, size.width), availW)
+  const height = Math.min(Math.max(1, size.height), availH)
+  const right = Math.min(Math.max(pos.right, margin), Math.max(margin, viewport.width - width - margin))
+  const top = Math.min(Math.max(pos.top, margin), Math.max(margin, viewport.height - height - margin))
+  return { right, top, width, height }
+}
+
 /** Inputs for {@link useAnchoredPosition}. */
 export interface AnchoredPositionOptions {
   open: boolean

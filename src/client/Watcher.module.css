@@ -50,6 +50,18 @@
 .trigger[data-live] { color: var(--dsw-static-deepseek-450); }
 .trigger[data-alert] { color: var(--dsw-alias-state-error-primary); }
 
+.trigger[data-waiting] {
+  opacity: .55;
+  cursor: default;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.trigger[data-waiting]:hover,
+.trigger[data-waiting]:active {
+  background: transparent;
+  transform: none;
+}
+
 .eye,
 .eyeBlink,
 .eyePupil {
@@ -110,15 +122,20 @@
   isolation: isolate;
 }
 
-/* 用户显式拖拽出的尺寸覆盖自动布局：内容区随面板一起伸缩。 */
+/* 用户显式拖拽出的尺寸覆盖自动布局，同时保留视口边距安全上限防止越界。 */
 .menu[data-sized] {
-  max-width: none;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
 }
 
 .menu[data-sized] .workPicture {
   flex: 1 1 auto;
   width: auto;
   min-height: 0;
+  max-height: none;
+}
+
+.menu[data-sized] .inspector {
   max-height: none;
 }
 
@@ -161,31 +178,17 @@
   max-height: none;
 }
 
-/* The docked inspector column reuses the overlay component: keep it inside
-   the sidebar column instead of its fixed overlay width. */
-.sidebarHost .inspector {
-  flex: 0 1 auto;
-  width: 100%;
-  min-height: 0;
-  max-height: 45%;
-}
-
-.sidebarHost .inspector > * {
-  width: 100%;
-  max-width: 100%;
-}
-
-.resizeEdgeRight,
+.resizeEdgeLeft,
 .resizeEdgeBottom,
-.resizeGrip {
+.resizeGripLeft {
   position: absolute;
   z-index: 5;
   touch-action: none;
 }
 
-.resizeEdgeRight {
+.resizeEdgeLeft {
   top: 0;
-  right: 0;
+  left: 0;
   bottom: 0;
   width: 8px;
   cursor: ew-resize;
@@ -199,20 +202,20 @@
   cursor: ns-resize;
 }
 
-.resizeGrip {
-  right: 3px;
+.resizeGripLeft {
+  left: 3px;
   bottom: 3px;
   width: 14px;
   height: 14px;
-  cursor: nwse-resize;
-  border-right: 2px solid var(--dsw-alias-border-l2);
+  cursor: nesw-resize;
+  border-left: 2px solid var(--dsw-alias-border-l2);
   border-bottom: 2px solid var(--dsw-alias-border-l2);
-  border-bottom-right-radius: 4px;
+  border-bottom-left-radius: 4px;
   opacity: .55;
   transition: opacity 120ms ease;
 }
 
-.resizeGrip:hover {
+.resizeGripLeft:hover {
   opacity: 1;
   border-color: var(--dsw-alias-label-secondary);
 }
@@ -226,10 +229,13 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  width: min(720px, calc(100vw - 32px));
+  width: min(460px, calc(100vw - 32px));
   min-width: 0;
   min-height: 290px;
   max-height: var(--watcher-panel-max-height);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   background: var(--dsw-specific-menu);
 }
 
@@ -249,11 +255,17 @@
   display: flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
   overflow: hidden;
   color: var(--dsw-static-deepseek-450);
   font-size: 12px;
   font-weight: 500;
   line-height: 18px;
+}
+
+.eyebrow span {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -311,14 +323,18 @@
   color: #fff;
 }
 
+.sessionTimingBar {
+  flex: none;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
 .sessionTiming {
   display: grid;
   flex: none;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0;
-  padding: 9px 10px;
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-2);
+  padding: 6px 8px;
 }
 
 .sessionTimingMetric {
@@ -341,7 +357,7 @@
 .sessionTimingMetric dt {
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
-  line-height: 18px;
+  line-height: 16px;
 }
 
 .sessionTimingMetric dd {
@@ -349,7 +365,15 @@
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
-  line-height: 19px;
+  line-height: 18px;
+}
+
+.sessionTimingNote {
+  margin: 0;
+  padding: 0 16px 6px;
+  color: var(--dsw-alias-state-warn-primary);
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .viewToolbar {
@@ -507,7 +531,6 @@
 .historyNotice button:focus-visible,
 .overviewOccurrence:focus-visible,
 .inspectorBack:focus-visible,
-.occurrence:focus-visible,
 .tab:focus-visible,
 .copyRaw:focus-visible {
   outline: 2px solid var(--dsw-static-deepseek-450);
@@ -515,8 +538,8 @@
 }
 
 .railViewport {
-  flex: 1;
-  min-height: 0;
+  flex: 1 1 120px;
+  min-height: 120px;
   overflow: auto;
   overscroll-behavior: contain;
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
@@ -728,8 +751,7 @@
   background: var(--dsw-specific-menu);
 }
 
-.phaseCopy,
-.occurrenceCopy {
+.phaseCopy {
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -791,27 +813,16 @@
 
 .groupBadges [data-kind='retry'] { color: var(--dsw-alias-state-error-primary); }
 .groupBadges [data-kind='parallel'] { color: var(--dsw-static-deepseek-450); }
+.parallelLabel {
+  color: var(--dsw-static-deepseek-450);
+  font-family: var(--dsw-font-family);
+}
 .overviewTag[data-state='active'],
 .overviewTag[data-state='current'] { color: var(--dsw-static-deepseek-450); }
 .overviewTag[data-state='waiting'] { color: var(--dsw-alias-state-warn-primary); }
 .overviewTag[data-state='failure'],
 .overviewTag[data-state='interrupted'] { color: var(--dsw-alias-state-error-primary); }
 .overviewTag[data-state='partial'] { color: var(--dsw-alias-label-tertiary); }
-
-.occurrenceChevron {
-  flex: none;
-  color: var(--dsw-alias-label-dimmed);
-  opacity: 0;
-  transform: translateX(-2px);
-  transition: opacity var(--watcher-motion-fast) ease, transform var(--watcher-motion-fast) ease;
-}
-
-.occurrence:hover .occurrenceChevron,
-.occurrence[data-selected] .occurrenceChevron,
-.occurrence:focus-visible .occurrenceChevron {
-  opacity: 1;
-  transform: translateX(0);
-}
 
 .stepTimeline {
   position: relative;
@@ -992,10 +1003,13 @@
 }
 
 .requestChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   flex: none;
   align-self: center;
   margin-right: 8px;
-  padding: 1px 8px;
+  padding: 2px 7px 2px 8px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 999px;
   background: var(--dsw-alias-bg-layer-1);
@@ -1006,11 +1020,40 @@
   line-height: 18px;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color var(--watcher-motion-fast) ease,
+    border-color var(--watcher-motion-fast) ease,
+    color var(--watcher-motion-fast) ease;
+}
+
+button.requestChip {
+  border-color: var(--dsw-alias-button-ghost-active-border);
+  background: var(--dsw-alias-button-ghost-active-fill);
+  color: var(--dsw-static-deepseek-450);
 }
 
 button.requestChip:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
+  border-color: var(--dsw-static-deepseek-450);
+  background: var(--dsw-alias-button-ghost-active-hover);
+  color: var(--dsw-static-deepseek-450);
+}
+
+button.requestChip:focus-visible {
+  outline: 2px solid var(--dsw-static-deepseek-450);
+  outline-offset: 1px;
+  background: var(--dsw-alias-button-ghost-active-hover);
+}
+
+.requestChipChevron {
+  flex: none;
+  opacity: .75;
+  transition: transform var(--watcher-motion-fast) ease, opacity var(--watcher-motion-fast) ease;
+}
+
+button.requestChip:hover .requestChipChevron,
+button.requestChip:focus-visible .requestChipChevron {
+  opacity: 1;
+  transform: translateX(1px);
 }
 
 .requestChip[data-live] {
@@ -1019,9 +1062,17 @@ button.requestChip:hover {
   border-color: var(--dsw-alias-button-ghost-active-border);
 }
 
+.modelStageBody {
+  padding: 0 8px 8px;
+}
+
+.modelStageBody[hidden] {
+  display: none;
+}
+
 /* 请求透视面板：复用 inspector 外壳 */
 .reqSection {
-  padding: 10px 0;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--dsw-alias-border-l2);
 }
 
@@ -1169,13 +1220,30 @@ button.requestChip:hover {
   border-top: 1px solid var(--dsw-alias-border-l2);
 }
 
-.reasoningDisclosure {
+.reasoningDisclosure,
+.reasoningInline {
   min-width: 0;
   margin-top: 5px;
   overflow: hidden;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 6px;
   background: var(--dsw-alias-bg-layer-1);
+}
+
+.reasoningInlineHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  padding: 6px 10px;
+}
+
+.reasoningInlineMeta {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
 }
 
 .reasoningToggle {
@@ -1564,7 +1632,7 @@ button.requestChip:hover {
   display: flex;
   flex: none;
   flex-direction: column;
-  width: 438px;
+  width: 420px;
   min-width: 0;
   max-height: var(--watcher-panel-max-height);
   border-right: 1px solid var(--dsw-alias-border-l2);
@@ -1586,7 +1654,7 @@ button.requestChip:hover {
 
   .inspector > * {
     box-sizing: border-box;
-    width: 438px;
+    width: 420px;
     animation: watcher-inspector-content-in var(--watcher-motion-content-out) var(--watcher-ease-glide) var(--watcher-motion-inspector) both;
   }
 
@@ -1620,8 +1688,16 @@ button.requestChip:hover {
 
 .inspectorHeader {
   flex: none;
-  padding: 16px 16px 14px;
+  padding: 14px 16px 12px;
   border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+
+.inspectorTopBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
 }
 
 /* Docked layout keeps this control visible: it is the only way back to the
@@ -1644,12 +1720,77 @@ button.requestChip:hover {
 
 .inspectorBack:hover { background: var(--dsw-alias-interactive-bg-hover); }
 
+.inspectorTopBar .inspectorBack {
+  margin: 0 0 0 -6px;
+}
+
+.inspectorStepper {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.stepperBtn {
+  min-height: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--watcher-motion-fast) ease, color var(--watcher-motion-fast) ease;
+}
+
+.stepperBtn:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.stepperBtn:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}
+
+.stepperBtn:focus-visible {
+  outline: 2px solid var(--dsw-static-deepseek-450);
+  outline-offset: -2px;
+}
+
+.stepperCount {
+  padding: 0 5px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.inspectorBreadcrumb {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .statusLine,
 .detailStatus {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 7px;
+  margin-top: 6px;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
@@ -1670,16 +1811,30 @@ button.requestChip:hover {
 .location {
   margin-left: auto;
   min-width: 0;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
   color: var(--dsw-alias-label-tertiary);
   font-variant-numeric: tabular-nums;
 }
 
+.location span + span::before {
+  content: '·';
+  margin: 0 5px;
+  color: var(--dsw-alias-label-dimmed);
+}
+
+.location [data-error] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
 .inspectorTitle {
-  margin: 8px 0 0;
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
   color: var(--dsw-alias-label-primary);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
-  line-height: 25px;
+  line-height: 23px;
 }
 
 .inspectorSummary {
@@ -1689,11 +1844,20 @@ button.requestChip:hover {
   line-height: 18px;
 }
 
+.inspectorSubtitle {
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-tertiary);
+  font-family: var(--dsw-font-mono);
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .groupSignals {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 10px;
+  gap: 4px 6px;
+  margin-top: 8px;
 }
 
 .groupSignals span {
@@ -1720,191 +1884,15 @@ button.requestChip:hover {
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
-.executionSection {
-  padding: 14px 16px 16px;
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
-}
-
-.sectionHeading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-
-.sectionHeading h3 {
-  margin: 0;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 20px;
-}
-
-.sectionHeading > span {
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.executionList {
-  max-height: 188px;
-  padding-right: 2px;
-  overflow: auto;
-}
-
-.stepBlock + .stepBlock {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--dsw-alias-border-l2);
-}
-
-.stepHeading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 22px;
-  padding: 0 3px;
-  color: var(--dsw-alias-label-tertiary);
-  font-family: var(--dsw-font-mono);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.stepSignals {
-  display: inline-flex;
-  min-width: 0;
-  align-items: center;
-  gap: 6px;
-}
-
-.stepDuration {
-  color: var(--dsw-alias-label-secondary);
-  font-family: var(--dsw-font-family);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.parallelLabel {
-  color: var(--dsw-static-deepseek-450);
-  font-family: var(--dsw-font-family);
-}
-
-.occurrences {
-  position: relative;
-  margin-top: 4px;
-}
-
-.stepBlock[data-parallel] .occurrences {
-  padding-left: 10px;
-  border-left: 1px solid var(--dsw-static-deepseek-450);
-}
-
-.occurrence {
-  display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto 13px;
-  align-items: center;
-  gap: 8px;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 46px;
-  padding: 6px 7px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease;
-}
-
-.occurrenceDuration {
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  line-height: 18px;
-  white-space: nowrap;
-}
-
-.occurrence + .occurrence { margin-top: 2px; }
-.occurrence:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.occurrence[data-selected] {
-  border-color: var(--dsw-alias-button-ghost-active-border);
-  background: var(--dsw-alias-button-ghost-active-fill);
-}
-
-.occurrenceTitle {
-  overflow: hidden;
-  color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-  font-weight: 550;
-  line-height: 19px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.occurrenceMeta {
-  overflow: hidden;
-  color: var(--dsw-alias-label-tertiary);
-  font-family: var(--dsw-font-mono);
-  font-size: 12px;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.detailSection { padding: 16px; }
-
-.detailHeader {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 14px;
-}
-
-.detailIdentity { min-width: 0; }
-
-.detailIdentity h3 {
-  margin: 6px 0 0;
-  overflow-wrap: anywhere;
-  color: var(--dsw-alias-label-primary);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 23px;
-}
-
-.detailIdentity p {
-  margin: 3px 0 0;
-  overflow-wrap: anywhere;
-  color: var(--dsw-alias-label-tertiary);
-  font-family: var(--dsw-font-mono);
-  font-size: 12px;
-  line-height: 18px;
-}
+.detailSection { padding: 8px 16px 16px; }
 
 .patternLabel { color: var(--dsw-alias-state-warn-primary); }
-
-.metrics {
-  display: grid;
-  grid-template-columns: auto auto;
-  gap: 2px 8px;
-  margin: 0;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  line-height: 18px;
-}
-
-.metrics dt { color: var(--dsw-alias-label-tertiary); }
-.metrics dd { margin: 0; color: var(--dsw-alias-label-secondary); text-align: right; }
-.metrics [data-error] { color: var(--dsw-alias-state-error-primary); }
 
 .tabs {
   display: flex;
   align-items: end;
   gap: 4px;
-  margin-top: 16px;
+  margin-top: 0;
   border-bottom: 1px solid var(--dsw-alias-border-l2);
 }
 
@@ -2073,9 +2061,10 @@ button.requestChip:hover {
   .modelStageChevron,
   .reasoningChevron,
   .groupedModelChevron,
-  .occurrence,
-  .overviewOccurrenceChevron,
-  .occurrenceChevron {
+  .requestChip,
+  .requestChipChevron,
+  .stepperBtn,
+  .overviewOccurrenceChevron {
     transition-duration: .01ms;
   }
 
@@ -2091,13 +2080,13 @@ button.requestChip:hover {
 @media (max-width: 860px) {
   .menu {
     flex-direction: column-reverse;
-    width: min(720px, calc(100vw - 24px));
+    width: min(460px, calc(100vw - 24px));
     max-height: calc(100vh - 88px);
   }
 
   .workPicture {
     width: auto;
-    min-height: 250px;
+    min-height: 0;
     max-height: none;
   }
 
@@ -2133,7 +2122,35 @@ button.requestChip:hover {
    * control reads as a back chevron instead of the docked collapse chevron. */
   .inspectorBack svg { transform: rotate(180deg); }
   .inspectorHeader { padding-top: 14px; }
-  .executionList { max-height: 150px; }
+
+  /* 窄视口（<= 860px）下若用户将浮窗拖宽至足以并排（>= 780px，无 data-drilldown），保持左右停靠布局。 */
+  .menu[data-sized]:not([data-drilldown]) {
+    flex-direction: row;
+  }
+
+  .menu[data-sized]:not([data-drilldown]):has(.inspector) .workPicture {
+    display: flex;
+  }
+
+  .menu[data-sized]:not([data-drilldown]) .inspector {
+    flex: none;
+    width: 420px;
+    border-right: 1px solid var(--dsw-alias-border-l2);
+  }
+
+  .menu[data-sized]:not([data-drilldown]) .inspector > * {
+    box-sizing: border-box;
+    width: 420px;
+  }
+
+  .menu[data-sized]:not([data-drilldown]) .inspector[data-closing] {
+    pointer-events: none;
+    animation: watcher-inspector-content-out .01ms linear 0s forwards;
+  }
+
+  .menu[data-sized]:not([data-drilldown]) .inspectorBack svg {
+    transform: none;
+  }
 }
 
 @media (max-width: 520px) {
@@ -2143,11 +2160,8 @@ button.requestChip:hover {
   .turns { padding-inline: 6px; }
   .groupBadges span:nth-child(n+2) { display: none; }
   .inspectorHeader,
-  .executionSection,
-  .detailSection { padding-inline: 12px; }
-  .detailHeader { grid-template-columns: 1fr; }
-  .metrics { grid-template-columns: auto 1fr; }
-  .metrics dd { text-align: left; }
+  .detailSection,
+  .reqSection { padding-inline: 12px; }
   .modelStageCopy { grid-template-columns: 1fr; gap: 0; }
   .modelStageSummary { white-space: normal; }
   .reasoningToggle { grid-template-columns: 12px minmax(0, 1fr); }
@@ -2155,4 +2169,38 @@ button.requestChip:hover {
   .groupedModelToggle > span { display: grid; gap: 0; }
   .groupedModelToggle small { white-space: normal; }
   .groupedModelList { padding-left: 12px; }
+}
+
+/* 浮窗宽度不足以并排停靠（< 780px）或 Better Sidebar 侧边栏下统一启用单栏整页钻取。 */
+.menu[data-drilldown]:has(.inspector) .workPicture,
+.sidebarHost:has(.inspector) .workPicture {
+  display: none;
+}
+
+.menu[data-drilldown] .inspector,
+.sidebarHost .inspector {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  max-height: none;
+  border-right: 0;
+  animation: none;
+}
+
+.menu[data-drilldown] .inspector > *,
+.sidebarHost .inspector > * {
+  width: 100%;
+  max-width: 100%;
+  animation: none;
+}
+
+.menu[data-drilldown] .inspector[data-closing],
+.sidebarHost .inspector[data-closing] {
+  pointer-events: none;
+  animation: watcher-inspector-content-out .01ms linear 0s forwards;
+}
+
+.menu[data-drilldown] .inspectorBack svg,
+.sidebarHost .inspectorBack svg {
+  transform: rotate(180deg);
 }

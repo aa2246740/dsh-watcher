@@ -21,9 +21,16 @@ test('Watcher waits for chat projection, then mounts its ready child', () => {
   const props = { sessionId: 'cold', useConversation: select => select({ views }),
     useSession: select => select({}), useSessionStatus: select => select(new Map()) }
   const cold = exports.Watcher(props)
-  assert.equal(cold.type, 'span')
-  assert.equal(cold.props.role, 'status')
-  assert.match(cold.props.children, /正在等待会话记录/)
+  assert.equal(cold.type, 'div')
+  assert.equal(cold.props['data-dsh-watcher'], 'header')
+  const trigger = cold.props.children
+  assert.equal(trigger.type, 'button')
+  assert.equal(trigger.props.type, 'button')
+  assert.equal(trigger.props['data-waiting'], '')
+  assert.equal(trigger.props['aria-disabled'], 'true')
+  assert.match(trigger.props.title, /正在等待会话记录/)
+  assert.match(trigger.props['aria-label'], /正在等待会话记录/)
+  assert.equal(typeof trigger.props.children.type, 'function')
   views = new Map([['chat', {}]])
   const ready = exports.Watcher(props)
   assert.equal(typeof ready.type, 'function')

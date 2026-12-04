@@ -27,7 +27,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import { createFollow } from '../hub/follow.ts'
 import type { CompleteHistoryResult } from '../hub/history.ts'
-import { useAnchoredPosition } from './anchored-position.ts'
+import { clampOverlayFrame, useAnchoredPosition } from './anchored-position.ts'
 import {
   clusterOutcomeSummary,
   clusterWorkItems,
@@ -57,6 +57,7 @@ import {
   turnOverviewSummary,
 } from '../hub/overview.ts'
 import {
+  deriveSessionTiming,
   deriveTurnPerformance,
   formatTokensPerSecond,
   groupElapsedMs,
@@ -65,6 +66,9 @@ import {
   turnElapsedReading,
   type TurnPerformance,
 } from '../observation/performance.ts'
+// 本地静态价格表模块无 .d.ts 声明，单一 .mjs 源码同时供节点测试直接引入。
+// @ts-ignore TS7016: no declarations for the local .mjs module
+import { defaultPricing, estimateModelUsage, formatEstimate, mergePricing, readStoredOverride } from '../insights/pricing.mjs'
 import {
   hasReasoningEvidence,
   modelStageMetrics,
@@ -359,15 +363,30 @@ function preferredItem(group: WorkGroup): WorkItem | null {
     ?? null
 }
 
-function groupStatusLabel(group: WorkGroup): string {
-  return group.status === 'failure' ? '含失败记录' : STATUS_LABEL[group.status]
-}
-
 function itemPattern(item: WorkItem): string | null {
   if (item.retryIndex > 0) return `重试 ${item.retryIndex} 次`
   if (item.iterationIndex > 0) return `迭代第 ${item.iterationIndex + 1} 版`
   if (item.recoveredBy !== null) return '后续已恢复'
   return null
+}
+
+function safeLocalStorage(): Storage | undefined {
+  try {
+    return globalThis.localStorage
+  } catch {
+    return undefined
+  }
+}
+
+/** 订阅本地价格表变更事件，使单发请求费用估算随设置页保存实时刷新。 */
+function useRequestPricingTable() {
+  const [table, setTable] = useState(() => mergePricing(defaultPricing(), readStoredOverride(safeLocalStorage())))
+  useEffect(() => {
+    const update = () => setTable(mergePricing(defaultPricing(), readStoredOverride(safeLocalStorage())))
+    window.addEventListener('watcher-pricing-settings', update)
+    return () => window.removeEventListener('watcher-pricing-settings', update)
+  }, [])
+  return table
 }
 
 function ExecutionInspector({
@@ -390,128 +409,144 @@ function ExecutionInspector({
   onExited: () => void
 }) {
   const [tab, setTab] = useState<DetailTab>('result')
+  const backBtnRef = useRef<HTMLButtonElement>(null)
+  const prevBtnRef = useRef<HTMLButtonElement>(null)
+  const nextBtnRef = useRef<HTMLButtonElement>(null)
+  const pendingStepFocus = useRef<'prev' | 'next' | null>(null)
   const fallback = preferredItem(group)
   const selected = group.items.find(item => item.id === selectedItemId) ?? fallback
+  const currentIndex = selected === null ? -1 : group.items.findIndex(item => item.id === selected.id)
+  const totalItems = group.items.length
+  const prevItem = currentIndex > 0 ? group.items[currentIndex - 1] : null
+  const nextItem = currentIndex >= 0 && currentIndex < totalItems - 1 ? group.items[currentIndex + 1] : null
+
+  useEffect(() => {
+    backBtnRef.current?.focus({ preventScroll: true })
+  }, [])
 
   useEffect(() => setTab('result'), [group.id, selected?.id])
 
+  useLayoutEffect(() => {
+    const dir = pendingStepFocus.current
+    if (dir === null) return
+    pendingStepFocus.current = null
+    // 步进按钮到达首尾变为禁用态时，将焦点迁移至仍可操作的控件，避免焦点落回 BODY。
+    if (dir === 'next' && nextItem === null) {
+      ;(prevItem !== null ? prevBtnRef.current : backBtnRef.current)?.focus({ preventScroll: true })
+    } else if (dir === 'prev' && prevItem === null) {
+      ;(nextItem !== null ? nextBtnRef.current : backBtnRef.current)?.focus({ preventScroll: true })
+    }
+  }, [selected?.id, prevItem, nextItem])
+
   if (selected === null) return null
   const duration = formatDuration(itemElapsedMs(selected, live && selected.status === 'running', now))
-  const groupDuration = formatDuration(groupElapsedMs(group, live, now))
   const raw = rawOf(selected)
   const hasInput = Object.keys(selected.args).length > 0
   const pattern = itemPattern(selected)
+  const displayIndex = currentIndex >= 0 ? currentIndex + 1 : 1
+  const hasGroupSignals = group.parallelStepCount > 0
+    || group.retryCount > 0
+    || group.iterationCount > 0
+    || group.unconfirmedFailureCount > 0
 
   return (
     <aside
       className={css.inspector}
-      aria-label={`${group.title} 的执行详情`}
+      aria-label={`${selected.title} 的执行详情`}
       data-ud-check="watcher-inspector"
       data-ud-role="panel"
       data-closing={closing ? '' : undefined}
       onAnimationEnd={closing
         ? event => {
-          // Nested result animations bubble their own events; only the collapse
-          // on this element finishes the exit.
+          // 嵌套结果的过渡事件会冒泡，只认当前面板容器自身的动画结束。
           if (event.target === event.currentTarget) onExited()
         }
         : undefined}
     >
       <header className={css.inspectorHeader}>
-        <button
-          type="button"
-          className={css.inspectorBack}
-          onClick={onBack}
-          aria-label="返回工作路径"
-          title="返回工作路径"
-        >
-          <IconChevronRightOutlineRegular size={13} aria-hidden="true" />
-          工作路径
-        </button>
-        <div className={css.statusLine} data-status={group.status}>
-          <StatusMark status={group.status} />
-          <span>{groupStatusLabel(group)}</span>
-          <span className={css.location}>
-            对话轮次 {group.turn || '—'} · {group.steps.length} 个步骤{groupDuration === null ? '' : ` · ${groupDuration}`}
-          </span>
+        <div className={css.inspectorTopBar}>
+          <button
+            ref={backBtnRef}
+            type="button"
+            className={css.inspectorBack}
+            onClick={onBack}
+            aria-label="返回工作路径"
+            title="返回工作路径"
+          >
+            <IconChevronRightOutlineRegular size={13} aria-hidden="true" />
+            工作路径
+          </button>
+          <nav className={css.inspectorStepper} aria-label="切换阶段内执行记录">
+            <button
+              ref={prevBtnRef}
+              type="button"
+              className={css.stepperBtn}
+              disabled={prevItem === null}
+              aria-label="上一条执行"
+              title="上一条执行"
+              onClick={() => {
+                if (prevItem !== null) {
+                  pendingStepFocus.current = 'prev'
+                  onSelectItem(prevItem.id)
+                }
+              }}
+            >
+              上一条
+            </button>
+            <span className={css.stepperCount} aria-live="polite">
+              {displayIndex} / {totalItems}
+            </span>
+            <button
+              ref={nextBtnRef}
+              type="button"
+              className={css.stepperBtn}
+              disabled={nextItem === null}
+              aria-label="下一条执行"
+              title="下一条执行"
+              onClick={() => {
+                if (nextItem !== null) {
+                  pendingStepFocus.current = 'next'
+                  onSelectItem(nextItem.id)
+                }
+              }}
+            >
+              下一条
+            </button>
+          </nav>
         </div>
-        <h2 className={css.inspectorTitle}>{group.title}</h2>
-        <p className={css.inspectorSummary}>{group.subtitle}</p>
-        <div className={css.groupSignals} aria-label="工作模式">
-          {group.parallelStepCount > 0 ? <span>并行 {group.parallelStepCount} 次</span> : null}
-          {group.retryCount > 0 ? <span data-retry="">重试 {group.retryCount} 次</span> : null}
-          {group.iterationCount > 0 ? <span>有 {group.iterationCount} 次迭代</span> : null}
-          {group.unconfirmedFailureCount > 0 ? <span data-error="">{group.unconfirmedFailureCount} 条失败后未见成功证据</span> : null}
+        <div className={css.inspectorBreadcrumb}>
+          对话轮次 {group.turn || '—'} · {group.title} · 步骤 {selected.step || '—'}
         </div>
+        <h2 className={css.inspectorTitle} id={`detail-title-${selected.id}`}>{selected.title}</h2>
+        {selected.subtitle ? (
+          <p className={css.inspectorSubtitle} title={selected.subtitle}>{selected.subtitle}</p>
+        ) : null}
+        <div className={css.statusLine} data-status={selected.status}>
+          <StatusMark status={selected.status} />
+          <span>{STATUS_LABEL[selected.status]}</span>
+          {pattern === null ? null : <span className={css.patternLabel}>{pattern}</span>}
+          {duration !== null || selected.exitCode !== null || selected.signal !== null ? (
+            <span className={css.location}>
+              {duration === null ? null : <span>耗时 {duration}</span>}
+              {selected.exitCode === null ? null : (
+                <span data-error={selected.exitCode === 0 ? undefined : ''}>退出码 {selected.exitCode}</span>
+              )}
+              {selected.signal === null ? null : <span data-error="">信号 {selected.signal}</span>}
+            </span>
+          ) : null}
+        </div>
+        {hasGroupSignals ? (
+          <div className={css.groupSignals} aria-label="工作模式">
+            {group.parallelStepCount > 0 ? <span>并行 {group.parallelStepCount} 次</span> : null}
+            {group.retryCount > 0 ? <span data-retry="">重试 {group.retryCount} 次</span> : null}
+            {group.iterationCount > 0 ? <span>有 {group.iterationCount} 次迭代</span> : null}
+            {group.unconfirmedFailureCount > 0 ? <span data-error="">{group.unconfirmedFailureCount} 条失败后未见成功证据</span> : null}
+          </div>
+        ) : null}
       </header>
 
       <div className={css.inspectorBody}>
-        <section className={css.executionSection} aria-labelledby={`execution-title-${group.id}`}>
-          <div className={css.sectionHeading}>
-            <h3 id={`execution-title-${group.id}`}>执行路径</h3>
-            <span>{group.items.length} 条记录</span>
-          </div>
-          <div className={css.executionList}>
-            {group.steps.map((step, stepIndex) => {
-              const stepLive = live && stepIndex === group.steps.length - 1
-              const stepDuration = formatDuration(stepElapsedMs(step, stepLive, now))
-              return <div key={step.id} className={css.stepBlock} data-parallel={step.parallel ? '' : undefined}>
-                <div className={css.stepHeading}>
-                  <span>步骤 {step.step || '—'}</span>
-                  <span className={css.stepSignals}>
-                    {stepDuration === null ? null : <span className={css.stepDuration}>{stepDuration}</span>}
-                    {step.parallel ? <span className={css.parallelLabel}>{step.executionCount} 项并行</span> : null}
-                  </span>
-                </div>
-                <div className={css.occurrences}>
-                  {step.items.map((item, itemIndex) => {
-                    const itemDuration = formatDuration(itemElapsedMs(item, stepLive && item.status === 'running', now))
-                    return <button
-                      key={item.id}
-                      type="button"
-                      className={css.occurrence}
-                      data-selected={item.id === selected.id ? '' : undefined}
-                      data-status={item.status}
-                      aria-pressed={item.id === selected.id}
-                      onClick={() => onSelectItem(item.id)}
-                    >
-                      <StatusMark status={item.status} className={css.occurrenceDot} />
-                      <span className={css.occurrenceCopy}>
-                        <span className={css.occurrenceTitle}>{item.title}</span>
-                        <span className={css.occurrenceMeta}>
-                          {item.toolName ?? item.source}
-                          {step.items.length > 1 ? ` · 分支 ${itemIndex + 1}` : ''}
-                          {itemPattern(item) === null ? '' : ` · ${itemPattern(item)}`}
-                        </span>
-                      </span>
-                      {itemDuration === null ? null : <span className={css.occurrenceDuration}>{itemDuration}</span>}
-                      <IconChevronRightOutlineRegular size={12} className={css.occurrenceChevron} />
-                    </button>
-                  })}
-                </div>
-              </div>
-            })}
-          </div>
-        </section>
-
         <section className={css.detailSection} aria-labelledby={`detail-title-${selected.id}`}>
-          <div className={css.detailHeader}>
-            <div className={css.detailIdentity}>
-              <div className={css.detailStatus} data-status={selected.status}>
-                <StatusMark status={selected.status} />
-                <span>{STATUS_LABEL[selected.status]}</span>
-                {pattern === null ? null : <span className={css.patternLabel}>{pattern}</span>}
-              </div>
-              <h3 id={`detail-title-${selected.id}`}>{selected.title}</h3>
-              <p title={selected.subtitle}>{selected.subtitle || '没有补充说明'}</p>
-            </div>
-            <dl className={css.metrics}>
-              {duration === null ? null : <><dt>耗时</dt><dd>{duration}</dd></>}
-              {selected.exitCode === null ? null : <><dt>退出码</dt><dd data-error={selected.exitCode === 0 ? undefined : ''}>{selected.exitCode}</dd></>}
-              {selected.signal === null ? null : <><dt>信号</dt><dd data-error="">{selected.signal}</dd></>}
-            </dl>
-          </div>
-
           <div className={css.tabs} role="tablist" aria-label="执行数据">
             {([
               ['result', '结果'],
@@ -604,7 +639,29 @@ function RequestInspector({
   onBack: () => void
   onExited: () => void
 }) {
+  const backBtnRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    backBtnRef.current?.focus({ preventScroll: true })
+  }, [])
   const u = request.usage
+  const pricingTable = useRequestPricingTable()
+  const costEstimate = useMemo(() => {
+    if (u === null) return null
+    return estimateModelUsage({
+      model: request.route?.model,
+      input: u.input,
+      output: u.output,
+      cacheRead: u.cacheRead,
+      cacheWrite: u.cacheWrite,
+      tokens: u.tokens,
+    }, pricingTable)
+  }, [u, request.route?.model, pricingTable])
+  const costText = costEstimate === null ? '未知' : formatEstimate(costEstimate, 'zh')
+  const costTitle = costEstimate?.status === 'unknown'
+    ? '当前模型或分项缺少本地单价，无法估算'
+    : costEstimate?.status === 'partial'
+      ? '部分分项缺少本地单价，仅为已标价部分估算，非账单'
+      : '按本地价格表估算，非账单'
   const stageMetrics = trace === null ? null : modelStageMetrics(trace, now)
   const prompt = u === null ? 0 : u.input + u.cacheRead + u.cacheWrite
   const cachePct = u !== null && prompt > 0 ? Math.round((u.cacheRead / prompt) * 100) : null
@@ -629,6 +686,7 @@ function RequestInspector({
     >
       <header className={css.inspectorHeader}>
         <button
+          ref={backBtnRef}
           type="button"
           className={css.inspectorBack}
           onClick={onBack}
@@ -660,6 +718,7 @@ function RequestInspector({
                 <div className={css.reqMetric}><dt>缓存写入</dt><dd>{u.cacheWrite.toLocaleString('zh-CN')}</dd></div>
                 <div className={css.reqMetric}><dt>输出</dt><dd>{u.output.toLocaleString('zh-CN')}</dd></div>
                 {u.reasoning === null ? null : <div className={css.reqMetric}><dt>推理</dt><dd>{u.reasoning.toLocaleString('zh-CN')}</dd></div>}
+                <div className={css.reqMetric} title={costTitle}><dt>估算费用</dt><dd>{costText}</dd></div>
               </dl>
               {u.cacheReported !== false && cachePct !== null && cachePct < 60 && prompt > 0 ? (
                 <p className={css.reqNote}>缓存命中偏低 — 前缀可能被注入、文件变更或压缩打断。</p>
@@ -822,9 +881,20 @@ function reasoningAttemptState(attempt: ModelAttempt): string {
   return '已完成'
 }
 
+function reasoningAttemptMeta(attempt: ModelAttempt, now: number): string {
+  const duration = formatDuration(reasoningAttemptDuration(attempt, now))
+  return [
+    reasoningAttemptState(attempt),
+    duration ?? '分段耗时不可用',
+    `${attempt.fragments.length} 个流片段`,
+    attempt.kind === 'retried' ? `等待重试 ${formatDuration(attempt.retryDelayMs) ?? '—'}` : null,
+  ].filter((value): value is string => value !== null).join(' · ')
+}
+
 function ModelStage({
   trace,
   stepId,
+  anchorId,
   now,
   open,
   disclosure,
@@ -837,6 +907,7 @@ function ModelStage({
 }: {
   trace: ModelStepTrace
   stepId: string
+  anchorId?: string
   now: number
   open: boolean
   disclosure: DisclosureState
@@ -882,13 +953,15 @@ function ModelStage({
         <button
           type="button"
           className={css.requestChip}
-          title={`请求用量 ${prompt.toLocaleString('zh-CN')} token（● 厂商上报）· 缓存命中 ${cacheUnknown ? '未上报' : `${pct ?? '—'}%`} · ${deltaNote}`}
+          title={`请求用量 ${prompt.toLocaleString('zh-CN')} token（● 厂商上报）· 缓存命中 ${cacheUnknown ? '未上报' : `${pct ?? '—'}%`} · ${deltaNote} · 点击查看请求透视`}
+          aria-label={`查看请求透视：${label}`}
           onClick={event => {
             event.stopPropagation()
             onOpenRequest?.(request)
           }}
         >
-          {label}
+          <span>{label}</span>
+          <IconChevronRightOutlineRegular size={10} className={css.requestChipChevron} aria-hidden="true" />
         </button>
       )
     }
@@ -907,7 +980,7 @@ function ModelStage({
   })()
 
   return (
-    <section className={css.modelStage} data-live={metrics.live ? '' : undefined}>
+    <section id={anchorId} className={css.modelStage} data-live={metrics.live ? '' : undefined}>
       <div className={css.modelStageHead}>
         <button
           type="button"
@@ -930,46 +1003,57 @@ function ModelStage({
       <div id={bodyId} className={css.modelStageBody} hidden={!open}>
         {reasoningAttempts.length === 0
           ? <p className={css.modelStageNote}>本 Step 没有供应商可见推理记录</p>
-          : (
-            <div className={css.reasoningAttempts}>
-              <p className={css.modelStageNote}>仅展示供应商写入 DSH 会话的可见 reasoning；不补写未记录内容。</p>
-              {reasoningAttempts.map(attempt => {
-                const key = `${stepId}:attempt:${attempt.attempt}`
-                const reasoningOpen = layerDisclosureOpen(disclosure, 'reasoning', key)
-                const duration = formatDuration(reasoningAttemptDuration(attempt, now))
-                const meta = [
-                  reasoningAttemptState(attempt),
-                  duration ?? '分段耗时不可用',
-                  `${attempt.fragments.length} 个流片段`,
-                  attempt.kind === 'retried' ? `等待重试 ${formatDuration(attempt.retryDelayMs) ?? '—'}` : null,
-                ].filter((value): value is string => value !== null).join(' · ')
-                return (
-                  <section key={key} className={css.reasoningDisclosure} data-open={reasoningOpen ? '' : undefined}>
-                    <button
-                      type="button"
-                      className={css.reasoningToggle}
-                      aria-expanded={reasoningOpen}
-                      aria-controls={`watcher-reasoning-${key}`}
-                      onClick={() => onToggleReasoning(key)}
-                    >
-                      <IconChevronRightOutlineRegular size={11} className={css.reasoningChevron} />
-                      <span className={css.reasoningLabel}>
-                        {reasoningAttempts.length === 1 ? '推理记录' : `尝试 ${attempt.attempt}`}
-                      </span>
-                      <span className={css.reasoningMeta}>{meta}</span>
-                    </button>
-                    <article
-                      id={`watcher-reasoning-${key}`}
-                      className={css.reasoningBody}
-                      hidden={!reasoningOpen}
-                    >
+          : reasoningAttempts.length === 1
+            ? (() => {
+              const attempt = reasoningAttempts[0]
+              const meta = reasoningAttemptMeta(attempt, now)
+              return (
+                <div className={css.reasoningAttempts}>
+                  <p className={css.modelStageNote}>仅展示供应商写入 DSH 会话的可见 reasoning；不补写未记录内容。</p>
+                  <section className={css.reasoningInline}>
+                    <div className={css.reasoningInlineHeader}>
+                      <span className={css.reasoningLabel}>推理记录</span>
+                      <span className={css.reasoningInlineMeta}>{meta}</span>
+                    </div>
+                    <article className={css.reasoningBody}>
                       <MarkdownText text={attempt.reasoningText} labels={MARKDOWN_LABELS} />
                     </article>
                   </section>
-                )
-              })}
-            </div>
-          )}
+                </div>
+              )
+            })()
+            : (
+              <div className={css.reasoningAttempts}>
+                <p className={css.modelStageNote}>仅展示供应商写入 DSH 会话的可见 reasoning；不补写未记录内容。</p>
+                {reasoningAttempts.map(attempt => {
+                  const key = `${stepId}:attempt:${attempt.attempt}`
+                  const reasoningOpen = layerDisclosureOpen(disclosure, 'reasoning', key)
+                  const meta = reasoningAttemptMeta(attempt, now)
+                  return (
+                    <section key={key} className={css.reasoningDisclosure} data-open={reasoningOpen ? '' : undefined}>
+                      <button
+                        type="button"
+                        className={css.reasoningToggle}
+                        aria-expanded={reasoningOpen}
+                        aria-controls={`watcher-reasoning-${key}`}
+                        onClick={() => onToggleReasoning(key)}
+                      >
+                        <IconChevronRightOutlineRegular size={11} className={css.reasoningChevron} />
+                        <span className={css.reasoningLabel}>{`尝试 ${attempt.attempt}`}</span>
+                        <span className={css.reasoningMeta}>{meta}</span>
+                      </button>
+                      <article
+                        id={`watcher-reasoning-${key}`}
+                        className={css.reasoningBody}
+                        hidden={!reasoningOpen}
+                      >
+                        <MarkdownText text={attempt.reasoningText} labels={MARKDOWN_LABELS} />
+                      </article>
+                    </section>
+                  )
+                })}
+              </div>
+            )}
       </div>
     </section>
   )
@@ -1003,6 +1087,7 @@ function OverviewOccurrenceButton({
       data-selected={selected ? '' : undefined}
       data-current={live ? '' : undefined}
       data-status={item.status}
+      data-watcher-step={item.step === null ? undefined : `${item.turn}:${item.step}`}
       data-ud-motion="watcher-live-append"
       aria-current={live ? 'step' : undefined}
       aria-pressed={selected}
@@ -1025,6 +1110,7 @@ function OverviewOccurrenceButton({
 
 function PhaseOverview({
   group,
+  domPrefix,
   isNow,
   running,
   now,
@@ -1043,6 +1129,7 @@ function PhaseOverview({
   onOpenRequest,
 }: {
   group: WorkGroup
+  domPrefix: string
   isNow: boolean
   running: boolean
   now: number
@@ -1123,6 +1210,7 @@ function PhaseOverview({
                 return (
                   <section
                     key={step.id}
+                    id={`${domPrefix}-${step.turn}-step-${step.step}`}
                     className={css.overviewStep}
                     data-current={stepLive ? '' : undefined}
                     data-parallel={step.parallel ? '' : undefined}
@@ -1139,8 +1227,11 @@ function PhaseOverview({
                         <IconChevronRightOutlineRegular size={11} className={css.stepChevron} />
                         <span className={css.overviewStepLabel}>步骤 {step.step || '—'}</span>
                         <span className={css.overviewStepSignals}>
-                          {step.executionCount > 0 ? <span>{step.executionCount} 次</span> : null}
-                          {step.parallel ? <span className={css.parallelLabel}>{step.executionCount} 项并行</span> : null}
+                          {step.parallel
+                            ? <span className={css.parallelLabel}>{step.executionCount} 项并行</span>
+                            : step.executionCount > 0
+                              ? <span>{step.executionCount} 次</span>
+                              : null}
                           {modelDuration === null ? null : <span>模型 {modelDuration}</span>}
                           {showStepTotal ? <span>总 {stepDuration}</span> : null}
                         </span>
@@ -1154,6 +1245,7 @@ function PhaseOverview({
                               key={`model:${step.id}`}
                               trace={entry.trace}
                               stepId={step.id}
+                              anchorId={`${domPrefix}-${step.turn}-step-${step.step}-model`}
                               now={now}
                               open={modelOpen}
                               disclosure={disclosure}
@@ -1215,7 +1307,12 @@ function PhaseOverview({
                       {modelSteps.map(step => {
                         const modelOpen = layerDisclosureOpen(disclosure, 'model', step.id)
                         return (
-                          <div key={step.id} className={css.groupedModelStep}>
+                          <div
+                            key={step.id}
+                            id={`${domPrefix}-${step.turn}-step-${step.step}-model`}
+                            data-watcher-step={`${step.turn}:${step.step}`}
+                            className={css.groupedModelStep}
+                          >
                             <span className={css.groupedModelStepLabel}>步骤 {step.step || '—'}</span>
                             <ModelStage
                               trace={step.model}
@@ -1324,7 +1421,22 @@ function PhaseOverview({
 export function Watcher(props: WatcherProps) {
   const conversation = props.useConversation((state: any) => state)
   const chat = conversation?.views?.get('chat')
-  if (chat === undefined) return <span role="status">Watcher 正在等待会话记录…</span>
+  if (chat === undefined) {
+    return (
+      <div className={css.root} data-dsh-watcher="header">
+        <button
+          type="button"
+          className={css.trigger}
+          data-waiting=""
+          aria-disabled="true"
+          title="Watcher 正在等待会话记录…"
+          aria-label="Watcher 正在等待会话记录…"
+        >
+          <IconLivingEye />
+        </button>
+      </div>
+    )
+  }
   return <ReadyWatcher {...props} chat={chat} views={conversation.views} />
 }
 
@@ -1361,11 +1473,15 @@ function ReadyWatcher({
   const [open, setOpen] = useState(false)
   const [panelPin, setPanelPin] = useState<{ top: number; right: number } | null>(null)
   const panelPinTimer = useRef<number | null>(null)
-  /** Resize anchors the panel at its current top-left; null until first resized. */
-  const [panelPos, setPanelPos] = useState<{ left: number; top: number } | null>(null)
+  /** 拖拽缩放后固定右上角锚点（right/top），首次缩放前为 null。 */
+  const [panelPos, setPanelPos] = useState<{ right: number; top: number } | null>(null)
   /** User-chosen panel size; unset falls back to the CSS auto/max-height layout. */
   const [panelSize, setPanelSize] = useState<{ width: number; height: number } | null>(null)
   const [resizing, setResizing] = useState(false)
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window === 'undefined' ? 1280 : window.innerWidth,
+    height: typeof window === 'undefined' ? 800 : window.innerHeight,
+  }))
   const resizeStart = useRef<{ x: number; y: number; w: number; h: number } | null>(null)
   /** The natural size the panel opened at — the floor; resize can only grow. */
   const resizeMin = useRef<{ w: number; h: number } | null>(null)
@@ -1379,6 +1495,15 @@ function ReadyWatcher({
     gap: PANEL_GAP,
     margin: PANEL_MARGIN,
   })
+
+  // 视口变化时实时同步有效尺寸，确保拖拽缩放后的面板不会越出左边界或底边界。
+  useEffect(() => {
+    if (!open) return
+    const syncViewport = () => setViewport({ width: window.innerWidth, height: window.innerHeight })
+    syncViewport()
+    window.addEventListener('resize', syncViewport)
+    return () => window.removeEventListener('resize', syncViewport)
+  }, [open])
 
   // The panel is portaled out of the conversation header so it can sit above
   // the sticky composer and every shell column. Outside dismissal therefore
@@ -1432,15 +1557,21 @@ function ReadyWatcher({
   const pinPanelFrame = () => {
     const panel = panelRef.current
     if (panel === null) return
-    // A resized panel owns its left; the width change can still push it off the
-    // right edge, so re-clamp after the new frame lands instead of pinning.
+    // 已缩放的面板使用固定右上角定位；检视器开合后校验左边界与下边界，避免超出视口。
     if (panelPos !== null) {
+      const currentPos = panelPos
       requestAnimationFrame(() => {
-        const w = panel.offsetWidth
-        const h = panel.offsetHeight
-        setPanelPos(current => current === null ? current : {
-          left: Math.min(Math.max(current.left, PANEL_MARGIN), window.innerWidth - w - PANEL_MARGIN),
-          top: Math.min(Math.max(current.top, PANEL_MARGIN), window.innerHeight - h - PANEL_MARGIN),
+        const frame = panelRef.current
+        if (frame === null) return
+        const vp = { width: window.innerWidth, height: window.innerHeight }
+        setViewport(vp)
+        const measured = { width: frame.offsetWidth, height: frame.offsetHeight }
+        const clamped = clampOverlayFrame(currentPos, panelSize ?? measured, vp, PANEL_MARGIN)
+        setPanelPos(current => current === null ? current : { right: clamped.right, top: clamped.top })
+        setPanelSize(current => {
+          if (current === null) return current
+          if (current.width <= clamped.width && current.height <= clamped.height) return current
+          return { width: clamped.width, height: clamped.height }
         })
       })
       return
@@ -1458,10 +1589,8 @@ function ReadyWatcher({
   }
 
   /**
-   * Resize the panel from its right / bottom / corner edges. The panel keeps
-   * its frame position the whole time — resize only changes the size, so the
-   * anchored spot is never lost. The floor is the natural size the panel
-   * opened at: it can grow but never shrink below what the layout needs.
+   * 从左边缘 / 下边缘 / 左下角拖拽缩放，固定右上角锚点（right/top，left: auto）。
+   * 向左拖动增加宽度，向下拖动增加高度，不低于首次展开的自然尺寸且不超出视口边距。
    */
   const onResizeStart = (event: ReactPointerEvent<HTMLElement>, axes: 'both' | 'x' | 'y') => {
     if (event.button !== 0) return
@@ -1470,26 +1599,31 @@ function ReadyWatcher({
     event.preventDefault()
     event.stopPropagation()
     const rect = panel.getBoundingClientRect()
-    // Freeze the current frame into left/top so a right-pinned or
-    // anchor-clamped panel holds its position while only its size changes.
-    if (panelPos === null) setPanelPos({ left: rect.left, top: rect.top })
+    const vp = { width: window.innerWidth, height: window.innerHeight }
+    setViewport(vp)
+    const anchored = clampOverlayFrame(
+      { right: vp.width - rect.right, top: rect.top },
+      { width: rect.width, height: rect.height },
+      vp,
+      PANEL_MARGIN,
+    )
+    // 拖拽开始时按当前视口同步右上角锚点，保持右边缘不动且不越界。
+    setPanelPos({ right: anchored.right, top: anchored.top })
     setPanelPin(null)
-    // The first resize establishes the minimum; the panel can only grow.
-    if (resizeMin.current === null) resizeMin.current = { w: rect.width, h: rect.height }
-    resizeStart.current = { x: event.clientX, y: event.clientY, w: rect.width, h: rect.height }
+    // 首次缩放记录自然尺寸，但当前可用视口空间始终优先于历史下限。
+    if (resizeMin.current === null) resizeMin.current = { w: anchored.width, h: anchored.height }
+    resizeStart.current = { x: event.clientX, y: event.clientY, w: anchored.width, h: anchored.height }
     setResizing(true)
-    const minW = resizeMin.current.w
-    const minH = resizeMin.current.h
-    // The panel's fixed left/top doesn't move during a resize, so the max
-    // width/height is whatever still fits to its right/below.
-    const maxW = Math.max(minW, window.innerWidth - rect.left - PANEL_MARGIN)
-    const maxH = Math.max(minH, window.innerHeight - rect.top - PANEL_MARGIN)
+    const maxW = Math.max(1, vp.width - anchored.right - PANEL_MARGIN)
+    const maxH = Math.max(1, vp.height - anchored.top - PANEL_MARGIN)
+    const minW = Math.min(resizeMin.current.w, maxW)
+    const minH = Math.min(resizeMin.current.h, maxH)
     const move = (e: PointerEvent) => {
       const s = resizeStart.current
       if (s === null) return
       setPanelSize(current => ({
-        width: axes === 'y' ? (current?.width ?? s.w) : Math.min(Math.max(s.w + (e.clientX - s.x), minW), maxW),
-        height: axes === 'x' ? (current?.height ?? s.h) : Math.min(Math.max(s.h + (e.clientY - s.y), minH), maxH),
+        width: axes === 'y' ? Math.min(current?.width ?? s.w, maxW) : Math.min(Math.max(s.w + (s.x - e.clientX), minW), maxW),
+        height: axes === 'x' ? Math.min(current?.height ?? s.h, maxH) : Math.min(Math.max(s.h + (e.clientY - s.y), minH), maxH),
       }))
     }
     const up = () => {
@@ -1501,6 +1635,14 @@ function ReadyWatcher({
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
   }
+
+  const effectiveFrame = panelPos !== null && panelSize !== null
+    ? clampOverlayFrame(panelPos, panelSize, viewport, PANEL_MARGIN)
+    : null
+  // 已拖宽的浮窗按实际有效宽度决定布局（>= 780px 保持左右停靠），未拖宽时在窄视口（<= 860px）切单栏。
+  const drilldown = effectiveFrame !== null
+    ? effectiveFrame.width < 780
+    : viewport.width <= 860
 
   return (
     <div ref={rootRef} className={css.root} data-dsh-watcher="header">
@@ -1525,14 +1667,22 @@ function ReadyWatcher({
             ref={panelRef}
             className={css.menu}
             style={(() => {
-              const pos = panelPos !== null
-                ? panelPos
-                : panelPin === null
-                  ? panelPosition ?? UNPLACED_PANEL_STYLE
-                  : { top: panelPin.top, right: panelPin.right, left: 'auto' as const }
-              return panelSize === null ? pos : { ...pos, width: panelSize.width, height: panelSize.height, maxHeight: 'none' as const }
+              if (effectiveFrame !== null) {
+                return {
+                  top: effectiveFrame.top,
+                  right: effectiveFrame.right,
+                  left: 'auto' as const,
+                  width: effectiveFrame.width,
+                  height: effectiveFrame.height,
+                  maxHeight: 'calc(100vh - 24px)' as const,
+                }
+              }
+              return panelPin === null
+                ? panelPosition ?? UNPLACED_PANEL_STYLE
+                : { top: panelPin.top, right: panelPin.right, left: 'auto' as const }
             })()}
-            data-sized={panelSize !== null ? '' : undefined}
+            data-sized={effectiveFrame !== null ? '' : undefined}
+            data-drilldown={drilldown ? '' : undefined}
             data-resizing={resizing ? '' : undefined}
             role="dialog"
             aria-modal="false"
@@ -1552,9 +1702,9 @@ function ReadyWatcher({
               live={open}
               onInspectorFrameChange={pinPanelFrame}
             />
-            <div className={css.resizeEdgeRight} aria-hidden="true" onPointerDown={e => onResizeStart(e, 'x')} />
+            <div className={css.resizeEdgeLeft} aria-hidden="true" onPointerDown={e => onResizeStart(e, 'x')} />
             <div className={css.resizeEdgeBottom} aria-hidden="true" onPointerDown={e => onResizeStart(e, 'y')} />
-            <div className={css.resizeGrip} aria-hidden="true" title="拖动调整大小" onPointerDown={e => onResizeStart(e, 'both')} />
+            <div className={css.resizeGripLeft} aria-hidden="true" title="拖动调整大小" onPointerDown={e => onResizeStart(e, 'both')} />
           </div>,
           document.body,
         )
@@ -1604,8 +1754,6 @@ export interface WorkPicturePanelProps {
   insights: InsightsView | undefined
   /** Raw host `contextPressure` projection for the open session; absent where it cannot be read. */
   contextPressure?: unknown
-  /** Never mount the cost/performance HUD (the sidebar tab omits it). */
-  hideInsights?: boolean
   /** Explicit whole-history loader; absent when no Session face is available. */
   loadAllHistory?: (signal: AbortSignal) => Promise<CompleteHistoryResult>
   /** Gates the live clock: the overlay's open state, or the sidebar tab's visibility. */
@@ -1631,7 +1779,6 @@ export function WorkPicturePanel({
   stats,
   insights,
   contextPressure,
-  hideInsights,
   loadAllHistory,
   live,
   onInspectorFrameChange,
@@ -1648,7 +1795,11 @@ export function WorkPicturePanel({
   const [historyLoad, setHistoryLoad] = useState<HistoryLoadState>({ kind: 'idle' })
   const now = useLiveClock(live && picture.running)
   const followRef = useRef(createFollow())
+  const workPictureRef = useRef<HTMLElement>(null)
   const railRef = useRef<HTMLDivElement>(null)
+  const inspectorOpenerRef = useRef<HTMLElement | null>(null)
+  const restoreFocusAfterExitRef = useRef(false)
+  const pendingScrollRef = useRef<{ turn: number; step: number | null; preferModel: boolean } | null>(null)
   const programmaticScrollRef = useRef(false)
   const historyAbortRef = useRef<AbortController | null>(null)
   /** Coexisting surfaces (header overlay + sidebar tab) must not share DOM ids. */
@@ -1672,6 +1823,13 @@ export function WorkPicturePanel({
   const hasEdgeAlert = edgeAlertOf(picture)
   const summaryState = summaryStateOf(picture)
   const nowLabel = picture.now.label || (picture.nodes.length > 0 ? '执行路径已就绪' : '等待指令')
+  const eyebrowText = !picture.running && picture.nodes.length > 0
+    ? `${summaryState} · ${nowLabel}`
+    : summaryState
+  const sessionTiming = useMemo(
+    () => deriveSessionTiming(picture, now),
+    [picture, now],
+  )
 
   const requestByStep = useMemo(
     () => new Map((insights?.requests ?? []).map(row => [`${row.turn}:${row.step}`, row])),
@@ -1686,6 +1844,7 @@ export function WorkPicturePanel({
       ? projectedTokens
       : null
   const selectedRequest = selectedRequestKey === null ? undefined : requestByStep.get(selectedRequestKey)
+  const inspectorOpen = selected !== undefined || selectedRequest !== undefined
   const traceByStep = useMemo(() => {
     const map = new Map<string, ModelStepTrace>()
     for (const turn of picture.turns)
@@ -1730,7 +1889,15 @@ export function WorkPicturePanel({
     }
   }, [ui.follow, latestActivityKey, observationMode, live])
 
+  const captureInspectorOpener = () => {
+    const active = document.activeElement
+    if (active instanceof HTMLElement && workPictureRef.current?.contains(active)) {
+      inspectorOpenerRef.current = active
+    }
+  }
+
   const selectItem = (group: WorkGroup, item: WorkItem) => {
+    captureInspectorOpener()
     clearInspectorExit()
     onInspectorFrameChange?.()
     setInspectorClosing(false)
@@ -1740,6 +1907,7 @@ export function WorkPicturePanel({
   }
 
   const selectRequest = (request: InsightRequest) => {
+    captureInspectorOpener()
     clearInspectorExit()
     onInspectorFrameChange?.()
     setInspectorClosing(false)
@@ -1748,24 +1916,89 @@ export function WorkPicturePanel({
     setSelectedRequestKey(`${request.turn}:${request.step}`)
   }
 
+  const scrollWorkPictureTo = (target: { turn: number; step: number | null; preferModel: boolean }) => {
+    const workEl = workPictureRef.current
+    // 单栏钻取或侧栏检视器打开时工作路径处于隐藏态，延后到返回工作路径后补滚。
+    if (workEl === null || workEl.offsetParent === null) {
+      pendingScrollRef.current = target
+      return
+    }
+    pendingScrollRef.current = null
+    const { turn: turnNum, step: stepNum, preferModel } = target
+    const modelEl = stepNum !== null && preferModel
+      ? document.getElementById(`${domPrefix}-${turnNum}-step-${stepNum}-model`)
+      : null
+    const stepEl = stepNum !== null
+      ? document.getElementById(`${domPrefix}-${turnNum}-step-${stepNum}`)
+      : null
+    const groupedEl = stepNum !== null
+      ? railRef.current?.querySelector<HTMLElement>(`[data-watcher-step="${turnNum}:${stepNum}"]`) ?? null
+      : null
+    const fallbackModelEl = stepNum !== null && !preferModel
+      ? document.getElementById(`${domPrefix}-${turnNum}-step-${stepNum}-model`)
+      : null
+    const turnEl = document.getElementById(`${domPrefix}-${turnNum}`)
+    const targetEl = modelEl ?? stepEl ?? groupedEl ?? fallbackModelEl ?? turnEl
+    targetEl?.scrollIntoView({ block: 'nearest' })
+  }
+
   /**
-   * "定位现场" must end at the failing work item, not just somewhere near the
-   * turn: opening the inspector on that exact item is the whole point of the
-   * affordance. A finding whose step can't be matched still lands on its turn.
+   * 定位现场：
+   * - 实时模型告警（silence / reasoning-span）直接展开至详情并落在对应模型阶段（兼容逐项与归类视图）；
+   * - 重复失败或步骤告警优先落在对应失败项/步骤，单栏隐藏态下延后至返回工作路径后补滚。
    */
-  const locateEvidence = (e: { turn: number; steps: number[]; seqs: number[] }) => {
+  const locateEvidence = (e: { id?: string; kind?: string; turn: number; steps: number[]; seqs: number[] }) => {
     pinForDisclosure()
     setDisclosure(chooseDisclosureDepth('detail'))
-    const turn = picture.turns.find(t => t.turn === e.turn)
-    const group = turn?.groups.find(g => g.items.some(i =>
-      i.status === 'failure' && e.steps.includes(i.step ?? -1)))
-    const item = group?.items.find(i => i.status === 'failure' && e.steps.includes(i.step ?? -1))
-    if (turn && group && item) {
-      selectItem(group, item)
-      requestAnimationFrame(() => document.getElementById(`${domPrefix}-${turn.turn}`)?.scrollIntoView({ block: 'nearest' }))
-    } else {
-      requestAnimationFrame(() => document.getElementById(`${domPrefix}-${e.turn}`)?.scrollIntoView({ block: 'nearest' }))
+    const scheduleScroll = (turnNum: number, stepNum: number | null, preferModel: boolean) => {
+      requestAnimationFrame(() => scrollWorkPictureTo({ turn: turnNum, step: stepNum, preferModel }))
     }
+
+    const isLiveModelAlert = e.id === 'silence' || e.id === 'reasoning-span'
+    if (isLiveModelAlert) {
+      // 若检视器正遮挡工作路径，立即退回工作路径以展示正在等待/推理的模型阶段。
+      clearInspectorExit()
+      setUi(followRef.current.clearSelection())
+      setSelectedItemId(null)
+      setSelectedRequestKey(null)
+      setInspectorClosing(false)
+      const stepNum = e.steps.at(-1) ?? null
+      scheduleScroll(e.turn, stepNum, true)
+      return
+    }
+
+    const turn = picture.turns.find(t => t.turn === e.turn)
+    const failureGroup = turn?.groups.find(g => g.items.some(i =>
+      i.status === 'failure' && e.steps.includes(i.step ?? -1)))
+    const failureItem = failureGroup?.items.find(i =>
+      i.status === 'failure' && e.steps.includes(i.step ?? -1))
+    if (turn && failureGroup && failureItem) {
+      selectItem(failureGroup, failureItem)
+      scheduleScroll(turn.turn, failureItem.step, false)
+      return
+    }
+    const matchedGroup = turn?.groups.find(g => g.steps.some(s => e.steps.includes(s.step)))
+    const matchedStep = matchedGroup?.steps.find(s => e.steps.includes(s.step))
+    if (turn && matchedGroup && matchedStep) {
+      const settledRequest = requestForStep(turn.turn, matchedStep.step)
+      const nonModelItem = matchedStep.items.filter(item => item.source !== 'model').at(-1)
+      const fallbackItem = matchedStep.items.at(-1)
+      if (nonModelItem !== undefined) {
+        selectItem(matchedGroup, nonModelItem)
+      } else if (settledRequest !== undefined) {
+        selectRequest(settledRequest)
+      } else if (fallbackItem !== undefined) {
+        selectItem(matchedGroup, fallbackItem)
+      }
+      scheduleScroll(turn.turn, matchedStep.step, nonModelItem === undefined)
+      return
+    }
+    const fallbackStep = e.steps.at(-1) ?? null
+    if (fallbackStep !== null) {
+      const settledRequest = requestForStep(e.turn, fallbackStep)
+      if (settledRequest !== undefined) selectRequest(settledRequest)
+    }
+    scheduleScroll(e.turn, fallbackStep, false)
   }
 
   const onRailScroll = () => {
@@ -1796,11 +2029,29 @@ export function WorkPicturePanel({
    * just closes the detail and keeps the rail pinned where the user left it.
    */
   const finishInspectorExit = () => {
+    clearInspectorExit()
+    restoreFocusAfterExitRef.current = true
     setUi(inspectorExitToLatest.current ? followRef.current.backToLatest() : followRef.current.clearSelection())
     setSelectedItemId(null)
     setSelectedRequestKey(null)
     setInspectorClosing(false)
   }
+
+  // 检视器卸载提交后同步恢复滚动目标与键盘焦点，避免单栏钻取退出时焦点短暂落回 BODY。
+  useLayoutEffect(() => {
+    if (inspectorOpen || !restoreFocusAfterExitRef.current) return
+    restoreFocusAfterExitRef.current = false
+    if (pendingScrollRef.current !== null) {
+      scrollWorkPictureTo(pendingScrollRef.current)
+    }
+    const opener = inspectorOpenerRef.current
+    inspectorOpenerRef.current = null
+    if (opener !== null && opener.isConnected && opener.offsetParent !== null) {
+      opener.focus({ preventScroll: true })
+    } else {
+      workPictureRef.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+    }
+  }, [inspectorOpen])
 
   const closeInspector = (toLatest = false) => {
     if (inspectorClosing) return
@@ -1898,14 +2149,12 @@ export function WorkPicturePanel({
           />
         )}
 
-      <section className={css.workPicture} aria-label="Agent 工作路径" data-ud-check="watcher-work-picture" data-ud-role="panel">
+      <section ref={workPictureRef} className={css.workPicture} aria-label="Agent 工作路径" data-ud-check="watcher-work-picture" data-ud-role="panel">
         <header className={css.pictureHeader}>
           <div className={css.nowBlock} aria-live="polite">
-            {picture.running || hasEdgeAlert || summaryState !== '就绪' ? (
-              <div className={css.eyebrow} data-alert={hasEdgeAlert ? '' : undefined}>
-                <span>{summaryState}</span>
-              </div>
-            ) : null}
+            <div className={css.eyebrow} data-alert={hasEdgeAlert ? '' : undefined} title={eyebrowText}>
+              <span>{eyebrowText}</span>
+            </div>
             <div className={css.now} title={picture.running ? nowLabel : 'DSH-Watcher'}>
               {picture.running ? nowLabel : 'DSH-Watcher'}
             </div>
@@ -1951,11 +2200,32 @@ export function WorkPicturePanel({
           </Pill>
         </header>
 
-        {hideInsights === true
-          ? null
-          : (
-            <SessionInsights value={insights} reading={contextReading} now={now} running={picture.running} waiting={picture.pendingCount > 0} onEvidence={locateEvidence} />
-          )}
+        {sessionTiming.kind === 'measured' ? (
+          <div className={css.sessionTimingBar} data-partial={sessionTiming.coverage === 'partial' ? '' : undefined}>
+            <dl
+              className={css.sessionTiming}
+              aria-label={sessionTiming.coverage === 'partial' ? '已加载会话耗时分布（历史未完整加载）' : '会话墙钟耗时分布'}
+            >
+              <div className={css.sessionTimingMetric}>
+                <dt>{sessionTiming.coverage === 'partial' ? '已加载跨度' : '会话总跨度'}</dt>
+                <dd>{formatDuration(sessionTiming.elapsedMs) ?? '—'}</dd>
+              </div>
+              <div className={css.sessionTimingMetric}>
+                <dt>轮次内耗时</dt>
+                <dd>{formatDuration(sessionTiming.activeTurnMs) ?? '—'}</dd>
+              </div>
+              <div className={css.sessionTimingMetric}>
+                <dt>轮次间隔</dt>
+                <dd>{formatDuration(sessionTiming.betweenTurnMs) ?? '—'}</dd>
+              </div>
+            </dl>
+            {sessionTiming.coverage === 'partial' ? (
+              <p className={css.sessionTimingNote}>历史未完整加载</p>
+            ) : null}
+          </div>
+        ) : null}
+
+        <SessionInsights value={insights} reading={contextReading} now={now} running={picture.running} waiting={picture.pendingCount > 0} onEvidence={locateEvidence} />
 
         <div className={css.viewToolbar} aria-label="路径视图设置">
           <div className={css.viewControl}>
@@ -2106,6 +2376,7 @@ export function WorkPicturePanel({
                               <PhaseOverview
                                 key={group.id}
                                 group={group}
+                                domPrefix={domPrefix}
                                 isNow={isNow}
                                 running={picture.running}
                                 now={now}
