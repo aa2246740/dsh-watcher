@@ -265,13 +265,19 @@ function books(s, orig, route = s.route) {
   const turnStats = cowTurnStats(s, orig);
   return [totals, modelRow(s, orig, route), ...(turnStats ? [turnStats] : [])];
 }
-function creditDay(s, orig, time, route, u) {
+const DAY_SUM_KEYS = ['tokens', 'calls', 'input', 'output', 'cacheRead', 'cacheWrite', 'cacheReports', 'reasoning', 'reasoningReports', 'modelMs', 'firstMs', 'firstSamples'];
+function creditDay(s, orig, time, route, u, timing) {
   const start = Math.floor(time / SLOT_MS) * SLOT_MS;
   const len = s.days.length;
   // Monotonic timestamps hit the tail slot in O(1) without scanning all SLOT_CAP entries.
   const idx = len > 0 && s.days[len - 1].start === start ? len - 1 : s.days.findIndex(d => d.start === start);
   const effort = typeof route?.effort === 'string' ? route.effort : null;
-  const row = { provider: route.provider, model: route.model, ...(effort ? { effort } : {}), tokens: u.tokens };
+  const row = {
+    provider: route.provider, model: route.model, ...(effort ? { effort } : {}),
+    tokens: u.tokens, calls: 1, input: u.input, output: u.output, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite,
+    cacheReports: u.cacheReported ? 1 : 0, reasoning: u.reasoning ?? 0, reasoningReports: u.reasoning !== null ? 1 : 0,
+    modelMs: timing.modelMs, firstMs: timing.firstMs, firstSamples: timing.firstSamples,
+  };
   if (idx < 0) {
     const day = { start, tokens: u.tokens, models: [row] };
     const inOrder = len === 0 || start >= s.days[len - 1].start;
@@ -291,7 +297,16 @@ function creditDay(s, orig, time, route, u) {
   day.tokens += u.tokens;
   const mIdx = day.models.findIndex(m => m.provider === route.provider && m.model === route.model && (m.effort ?? null) === effort);
   if (mIdx < 0) day.models.push(row);
-  else day.models[mIdx] = { ...day.models[mIdx], tokens: day.models[mIdx].tokens + u.tokens };
+  else {
+    const prev = day.models[mIdx];
+    const merged = { ...prev };
+    if (prev.input !== undefined) {
+      for (const k of DAY_SUM_KEYS) merged[k] = (prev[k] ?? 0) + row[k];
+    } else {
+      merged.tokens = prev.tokens + row.tokens;
+    }
+    day.models[mIdx] = merged;
+  }
 }
 function begin(s, d, time, uncertain = false) {
   s.open = { turn: d.turn, step: d.step, start: uncertain ? null : time, first: null,
@@ -304,11 +319,15 @@ function settle(s, orig, time, usage, source, surfaceSnapshot = null) {
     ? { provider: source.provider, model: source.model, ...(a.route?.effort ? { effort: a.route.effort } : {}) } : a.route;
   s.route = route;
   const u = usage === undefined || usage === null ? a.usage : normalizeUsage(usage);
+  const modelMs = a.start !== null ? elapsed(a.start, time) : 0;
+  const firstSamples = a.start !== null && a.first !== null ? 1 : 0;
+  const firstMs = firstSamples ? elapsed(a.start, a.first) : 0;
+  const reasoningMs = a.reasoningFirst !== null && a.reasoningLast !== null ? elapsed(a.reasoningFirst, a.reasoningLast) : 0;
   for (const b of books(s, orig, route)) {
     b.calls++;
-    if (a.start !== null) { b.timedCalls++; b.modelMs += elapsed(a.start, time); }
-    if (a.start !== null && a.first !== null) { b.firstSamples++; b.firstMs += elapsed(a.start, a.first); }
-    if (a.reasoningFirst !== null && a.reasoningLast !== null) b.reasoningMs += elapsed(a.reasoningFirst, a.reasoningLast);
+    if (a.start !== null) { b.timedCalls++; b.modelMs += modelMs; }
+    if (firstSamples) { b.firstSamples++; b.firstMs += firstMs; }
+    if (reasoningMs) b.reasoningMs += reasoningMs;
     if (u) {
       b.reported++; b.exactTotals += Number(u.exact); b.tokens += u.tokens;
       for (const k of ['input', 'output', 'cacheRead', 'cacheWrite']) b[k] += u[k];
@@ -321,7 +340,7 @@ function settle(s, orig, time, usage, source, surfaceSnapshot = null) {
   // Same guard as the books above: usage is credited once per settlement, so a
   // replayed event that already settled cannot reach here a second time.
   if (u) {
-    creditDay(s, orig, time, route, u);
+    creditDay(s, orig, time, route, u, { modelMs, firstMs, firstSamples });
     // The prompt snapshot predates this event's own append (e.g. the assistant
     // message the request produced), so "这发装了什么" stays a prompt, not a
     // prompt-plus-response. Non-surface settles pass null and read live state.

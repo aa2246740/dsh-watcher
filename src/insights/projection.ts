@@ -14,7 +14,10 @@ const route = z.object({provider:z.string(),model:z.string(),effort:z.string().n
 const finding = z.object({id:z.string(),kind:z.string(),turn:number,seqs:z.array(number),steps:z.array(number),title:z.string(),detail:z.string()})
 const turn = z.object({number,startedAt:z.number().finite(),endedAt:nullableTime,steps:number,stats,route:route.optional()}).nullable()
 const pending = z.object({turn:number,step:number,start:nullableTime,reasoningFirst:nullableTime,reasoningLast:nullableTime,lastContentAt:nullableTime}).nullable()
-const dayModels = z.array(z.object({provider:z.string(),model:z.string(),effort:z.string().optional(),tokens:number}))
+const optNum = number.optional()
+const dayModels = z.array(z.object({provider:z.string(),model:z.string(),effort:z.string().optional(),tokens:number,
+  calls:optNum,input:optNum,output:optNum,cacheRead:optNum,cacheWrite:optNum,cacheReports:optNum,
+  reasoning:optNum,reasoningReports:optNum,modelMs:optNum,firstMs:optNum,firstSamples:optNum}))
 const days = z.array(z.object({start:z.number().int().nonnegative(),tokens:number,models:dayModels})).max(SLOT_CAP)
 const usage = z.object({input:number,output:number,cacheRead:number,cacheWrite:number,reasoning:number.nullable(),cacheReported:z.boolean().optional(),tokens:number,exact:z.boolean()}).nullable()
 const bucketKeys = z.enum(['system','tools','memory','files','results','conversation'])
