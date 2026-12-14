@@ -30,7 +30,7 @@ Then start the web UI with `dsh web`. No build step, no restart.
 
 This official CLI command writes only the `web` profile; it cannot modify the Desktop App profile — use the in-app **Add plugin** wizard above for desktop. This release commits `lib/`; normal use needs no clone, build, or DSHX installation.
 
-DeepSeek Harness **0.2.2-rc.5** (`@deepseek-ai/dsh@0.2.2-rc.5`, `dsh-v0.2.2-rc.5`); the 0.2.0 and 0.2.1 lines from 0.2.0-rc.2 on still work. The `@deepseek-ai/dsh-*` peer and `engines.dsh` range is `>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0`: it accepts 0.2.0 release candidates from **rc.2**, 0.2.1 and 0.2.2 release candidates from **rc.1**, and stable **0.2.0**, **0.2.1**, and **0.2.2**. It rejects every alpha, **0.2.0-rc.1**, and every **0.2.3** prerelease or release. The range is spelled this way so the Harness installer (which compares prereleases) and npm / pnpm peer checks (which do not) reach the same answer. Watcher was tested on **0.2.0-rc.2**, **0.2.1-rc.5**, and **0.2.2-rc.5** only; the other accepted versions are untested. Node `^22.19.0` or `>=24`.
+DeepSeek Harness **0.3.0-rc.1** (`@deepseek-ai/dsh@0.3.0-rc.1`, `@deepseek-ai/cordis@~4.2.0`, `@deepseek-ai/schemastery@~3.20.0`); the 0.2.0, 0.2.1, and 0.2.2 lines from 0.2.0-rc.2 on still work. The `@deepseek-ai/dsh-*` peer and `engines.dsh` range is `>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0`: it accepts 0.2.0 release candidates from **rc.2**, 0.2.1 and 0.2.2 release candidates from **rc.1**, stable **0.2.0**, **0.2.1**, and **0.2.2**, 0.3.0 release candidates from **rc.1**, and stable **0.3.0**. It rejects every alpha, **0.2.0-rc.1**, every **0.2.3** prerelease or release, **0.3.0** alphas, and every **0.3.1** prerelease or release. The range is spelled this way so the Harness installer (which compares prereleases) and npm / pnpm peer checks (which do not) reach the same answer. This release checked types, runtime exports, and headless plugin load on **0.3.0-rc.1**. The 0.2 lines stay in the range because `register`, `snapshot`, `useSessionStatus`, `sessions.list()`, `sessions.binding()`, and the primitives package-root import are the same calls on 0.3.0-rc.1; those lines were tested earlier on **0.2.0-rc.2**, **0.2.1-rc.5**, and **0.2.2-rc.5**. Other accepted versions are untested. Watcher's own Node engine remains `^22.19.0` or `>=24`. Harness 0.3.0-rc.1 itself requires Node `^24.22.3` or `>=26.13.1`.
 
 A read-only plugin for DeepSeek Harness Web. Open the eye in the session header. A Session becomes a foldable work path: how many steps ran, how many tools fired, how long it took. Open a step for parallel branches, a tool result, or a reasoning row that stays folded until you ask.
 
@@ -75,7 +75,15 @@ The settings summary and session HUD show **Estimated cost** (not “total value
 
 The interaction contract lives in [DESIGN.md](./DESIGN.md). MIT.
 
-## What's new in 0.11.0
+## What's new in 0.12.0
+
+- Targets official DeepSeek Harness **0.3.0-rc.1** (`@deepseek-ai/dsh@0.3.0-rc.1`, `@deepseek-ai/cordis@4.2.0`, `@deepseek-ai/schemastery@~3.20.0`). `@deepseek-ai/dsh-*` dev pins are `0.3.0-rc.1`. The cordis peer is `~4.0.4 || ~4.1.0 || ~4.2.0`. Client types follow React 19.3; the bundle still leaves `react` on the host module table.
+- `SessionStatusSnapshot` and `useSessionStatus` now come from `@deepseek-ai/dsh-client-ui-session-status`. At runtime the header slot still passes `useSessionStatus`, and the sidebar still reads `ctx.uiSession.sessionStatus`. The new package is not a peer: 0.2 hosts provide the same prop from `dsh-client-ui-session`, and that package is not in the 0.2 registry. The 0.3 web composition mounts it.
+- Host `sessionProjections.register()` is still awaitable on 0.3.0. State cells now live on the host's `sessionData`, and `snapshot(session, keys)` forwards to `getProjections`. Warm-up still computes only `watcherInsights`. `sessions.list()` and client `sessions.binding(id).session` are both still there.
+- The primitives package root is an empty host `apply` in Node. The browser module table still resolves that specifier to the `/client` icons and readers. The four icon names are unchanged, and `useAnchoredPosition` is still absent.
+- Session events, `settings.section`, the conversation node definition, and slot registration still match the existing calls. The fold and the six surfaces are unchanged.
+
+## 0.11.0
 
 - Redesigned all six Watcher surfaces: 32×32 session-header trigger, top-right anchored floating work-picture popover with left/bottom/bottom-left viewport-clamped resize handles, Better Sidebar tab with full HUD, compact two-row HUD with expandable `TimingPanel`, `ExecutionInspector` / `RequestInspector` with breadcrumb stepper and per-request cost estimate, and a three-tab Settings page.
 - Inspection adapts to actual popover width (`< 780 px` drill-down vs `>= 780 px` docked side-by-side); alert "定位现场" selects and scrolls directly to the failing step in both itemized and grouped views.

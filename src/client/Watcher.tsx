@@ -25,6 +25,9 @@ import {
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+// 0.3.0 moved the status table into its own client package. The header still
+// receives `useSessionStatus`; this import only restores that prop's type.
+import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import { createFollow } from '../hub/follow.ts'
 import type { CompleteHistoryResult } from '../hub/history.ts'
 import { clampOverlayFrame, useAnchoredPosition } from './anchored-position.ts'

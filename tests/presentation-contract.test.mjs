@@ -28,14 +28,16 @@ test('the Markdown reader is supplied through the declared RC1 client injection'
   const bundle = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-primitives'))
   for (const [name, range] of Object.entries(pkg.peerDependencies)) {
-    if (name.startsWith('@deepseek-ai/dsh-')) assert.equal(range, '>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0', name)
+    if (name.startsWith('@deepseek-ai/dsh-')) assert.equal(range, '>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0', name)
   }
   for (const [name, version] of Object.entries(pkg.devDependencies)) {
-    if (name.startsWith('@deepseek-ai/dsh-')) assert.equal(version, '0.2.2-rc.5', name)
+    if (name.startsWith('@deepseek-ai/dsh-')) assert.equal(version, '0.3.0-rc.1', name)
   }
-  assert.equal(pkg.engines.dsh, '>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0')
-  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.0.4 || ~4.1.0')
-  assert.equal(pkg.devDependencies['@deepseek-ai/cordis'], '4.1.0')
+  assert.equal(pkg.engines.dsh, '>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0')
+  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.0.4 || ~4.1.0 || ~4.2.0')
+  assert.equal(pkg.devDependencies['@deepseek-ai/cordis'], '4.2.0')
+  assert.equal(pkg.devDependencies.react, '^19.3.1')
+  assert.equal(pkg.devDependencies['react-dom'], '^19.3.1')
   for (const icon of [
     'IconChevronRightOutlineRegular',
     'IconRefreshOutlineRegular',
@@ -58,6 +60,7 @@ test('the Markdown reader is supplied through the declared RC1 client injection'
   assert.match(source, /noExitCode: '未正常退出'/)
   assert.match(source, /codeLabel: '代码块'/)
   assert.match(source, /useSessionStatus/)
+  assert.match(source, /@deepseek-ai\/dsh-client-ui-session-status\/client/)
   assert.doesNotMatch(source, /useSessionPendingInteraction/)
 })
 
@@ -65,10 +68,11 @@ test('the dsh range answers the same with and without prerelease matching and re
   const pkg = JSON.parse(await readFile(packageSource, 'utf8'))
   const ranges = [pkg.engines.dsh, ...Object.entries(pkg.peerDependencies)
     .filter(([name]) => name.startsWith('@deepseek-ai/dsh-')).map(([, range]) => range)]
-  const accepted = ['0.2.0-rc.2', '0.2.0-rc.3', '0.2.0', '0.2.1-rc.1', '0.2.1-rc.5', '0.2.1', '0.2.2-rc.1', '0.2.2-rc.5', '0.2.2']
+  const accepted = ['0.2.0-rc.2', '0.2.0-rc.3', '0.2.0', '0.2.1-rc.1', '0.2.1-rc.5', '0.2.1', '0.2.2-rc.1', '0.2.2-rc.5', '0.2.2', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0']
   const rejected = [
     '0.2.0-alpha.1', '0.2.0-rc.1', '0.2.1-alpha.0', '0.2.1-alpha.3', '0.2.1-0',
     '0.2.2-alpha.0', '0.2.2-alpha.2', '0.2.2-0', '0.2.3-alpha.0', '0.2.3-rc.1', '0.2.3', '0.1.9',
+    '0.3.0-alpha.1', '0.3.0-alpha.4', '0.3.1-0', '0.3.1-rc.1', '0.3.1', '0.4.0',
   ]
   for (const range of ranges) {
     for (const includePrerelease of [false, true]) {
