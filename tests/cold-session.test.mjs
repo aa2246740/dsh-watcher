@@ -35,4 +35,11 @@ test('Watcher waits for chat projection, then mounts its ready child', () => {
   const ready = exports.Watcher(props)
   assert.equal(typeof ready.type, 'function')
   assert.equal(ready.props.sessionId, 'cold')
+  assert.match(source, /pendingInteractionOf\(useSessionStatus, sessionId\)/)
+  assert.equal(exports.pendingInteractionOf(undefined, 'cold'), undefined)
+  assert.equal(exports.pendingInteractionOf('missing', 'cold'), undefined)
+  const pending = { id: 'ask' }
+  const table = new Map([['cold', { pendingInteraction: pending }]])
+  assert.equal(exports.pendingInteractionOf(select => select(table), 'cold'), pending)
+  assert.equal(exports.pendingInteractionOf(select => select(table), 'other'), undefined)
 })

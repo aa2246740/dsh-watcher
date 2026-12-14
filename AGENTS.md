@@ -40,7 +40,7 @@ Copy `.env.example`. None of these are required for `pnpm test`.
 ## Interactive check
 
 1. Install dependencies with `pnpm install`. The pnpm version is `packageManager` in `package.json` (pnpm 12.20.0); CI, publish, and Dependabot use the same one, and a global pnpm 10 or later switches to it.
-2. Install the plugin into the local web profile: `dsh plugin --profile web add ./dsh-watcher`. Official `dsh` is `@deepseek-ai/dsh`; this package targets Harness `0.3.0-rc.1` (`@deepseek-ai/cordis@~4.2.0`, `@deepseek-ai/schemastery@~3.20.0`). `engines.dsh` accepts 0.2.0 release candidates from `rc.2`, 0.2.1 and 0.2.2 release candidates from `rc.1`, stable `0.2.0` to `0.2.2`, 0.3.0 release candidates from `rc.1`, and stable `0.3.0`, and rejects every alpha. This release checked `0.3.0-rc.1`. The 0.2 lines were tested earlier on `0.2.0-rc.2`, `0.2.1-rc.5`, and `0.2.2-rc.5`. Watcher's Node engine is `^22.19.0` or `>=24`. Harness 0.3.0-rc.1 itself requires Node `^24.22.3` or `>=26.13.1`.
+2. Install the plugin into the local web profile: `dsh plugin --profile web add ./dsh-watcher`. Official `dsh` is `@deepseek-ai/dsh`; this package targets Harness `0.3.0-rc.2` (`@deepseek-ai/cordis@~4.2.0`, `@deepseek-ai/schemastery@~3.20.0`). `engines.dsh` accepts 0.2.0 release candidates from `rc.2`, 0.2.1 and 0.2.2 release candidates from `rc.1`, stable `0.2.0` to `0.2.2`, 0.3.0 release candidates from `rc.1`, and stable `0.3.0`, and rejects every alpha. This release checked `0.3.0-rc.2`. The 0.2 lines were tested earlier on `0.2.0-rc.2`, `0.2.1-rc.5`, and `0.2.2-rc.5`. Watcher's Node engine is `^22.19.0` or `>=24`. Harness 0.3.0-rc.2 itself requires Node `^24.22.3` or `>=26.13.1`.
 3. Start the host with `dsh web`. If it prints a local URL with a startup token, that URL is the auth gate. There is no second login inside Watcher.
 4. In the host, select a workspace and a session. Remember the exact workspace name and session title.
 5. Either click the session-header button named Watcher and wait for the dialog `Watcher 工作图`, or run the scripted path:
@@ -72,4 +72,4 @@ Prohibitions: never send session text, tool output, or token counts outside the 
 
 ## Current status
 
-Current release is `v0.12.0` (DeepSeek Harness `0.3.0-rc.1`). No unreleased feature work is in progress.
+Current release is `v0.12.1` (DeepSeek Harness `0.3.0-rc.2`). No unreleased feature work is in progress.

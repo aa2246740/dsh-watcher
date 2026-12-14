@@ -13,6 +13,11 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 
 export const name = 'dsh-watcher-client'
+// Every name here is required. Cordis 4.0 through 4.2 has no optional inject:
+// a missing name leaves the plugin pending. DSH 0.3 registers
+// `uiSession.sessionStatus` as its own service; DSH 0.2 keeps that table as a
+// property of `uiSession` and does not register the service. Listing the
+// dotted name here would stop the plugin from activating on 0.2 hosts.
 export const inject = ['slots', 'sessions', 'uiConversation', 'uiSession']
 
 /**
@@ -43,6 +48,14 @@ export function apply(ctx: ClientContext) {
       }
     },
   }, Watcher))
+  // Runs only when the 0.3 split service is registered. That child is a
+  // context whose fiber may read `uiSession.sessionStatus`. On 0.2 the
+  // callback never starts, and the sidebar reads the property on `uiSession`.
+  const sessionStatusScope: { current: ClientContext | undefined } = { current: undefined }
+  ctx.inject(['uiSession.sessionStatus'], scope => {
+    sessionStatusScope.current = scope
+    return () => { sessionStatusScope.current = undefined }
+  })
   // Optional Better Sidebar tab. `dsh-better-sidebar` is an optional runtime
   // peer: when it is absent the inject never fires and nothing happens. The
   // effect hands registerTab's disposer to cordis, so hot reload unregisters
@@ -55,7 +68,8 @@ export function apply(ctx: ClientContext) {
     // not inject uiConversation, uiSession, or sessions, and Cordis throws on
     // the read. `c` is this plugin's child context, so those services resolve
     // by walking the parent fiber. The descriptor falls back to the host ctx
-    // only for a service this context does not expose.
-    c.effect(() => registerTab(watcherSidebarDescriptor(c)))
+    // only for a service this context does not expose. `sessionStatusScope`
+    // is set only while the 0.3 split service is up.
+    c.effect(() => registerTab(watcherSidebarDescriptor(c, sessionStatusScope)))
   })
 }

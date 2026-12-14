@@ -54,7 +54,10 @@ export function betterSidebarServiceOf(ctx: ClientContext): BetterSidebarService
 }
 
 /** The Watcher tab descriptor registered into dsh-better-sidebar. */
-export function watcherSidebarDescriptor(ownCtx?: ClientContext): WatcherSidebarDescriptor {
+export function watcherSidebarDescriptor(
+  ownCtx?: ClientContext,
+  sessionStatusScope?: { current: ClientContext | undefined },
+): WatcherSidebarDescriptor {
   return {
     id: 'dsh-watcher:picture',
     title: 'Watcher',
@@ -64,6 +67,7 @@ export function watcherSidebarDescriptor(ownCtx?: ClientContext): WatcherSidebar
       <WatcherSidebarTab
         ctx={ctx}
         ownCtx={ownCtx}
+        sessionStatusCtx={sessionStatusScope?.current}
         sessionId={scope.sessionId as SessionId}
         visible={visible}
       />
@@ -100,10 +104,11 @@ interface WatcherSessionFace {
 interface WatcherSidebarSources {
   conversation: ObservableSnapshotLike<ConversationSnapshot>
   session: ObservableSnapshotLike<WatcherSessionSnapshot>
-  status: ObservableSnapshotLike<SessionStatusSnapshot>
   stats: ObservableSnapshotLike<unknown> | undefined
   insights: ObservableSnapshotLike<unknown> | undefined
   contextPressure: ObservableSnapshotLike<unknown> | undefined
+  /** Absent when neither the split service nor the legacy property is readable. */
+  status: ObservableSnapshotLike<SessionStatusSnapshot> | undefined
   face: WatcherSessionFace
   /** 解析上述数据源所使用的会话视图服务，不是 Cordis 上下文。 */
   uiConversation: {
@@ -133,6 +138,55 @@ function sidebarService(
     }
   }
   return (hostCtx as unknown as Record<SidebarSourceService, unknown>)[key]
+}
+
+function isMissingInject(error: unknown, name: string): boolean {
+  // Message check, not `instanceof Error`: the throw can come from another
+  // realm (the host proxy, or a vm test) where `Error` is a different function.
+  return typeof error === 'object'
+    && error !== null
+    && (error as { message?: unknown }).message === `cannot get property "${name}" without inject`
+}
+
+function isStatusSnapshot(value: unknown): value is ObservableSnapshotLike<SessionStatusSnapshot> {
+  if (typeof value !== 'object' || value === null) return false
+  const source = value as ObservableSnapshotLike<SessionStatusSnapshot>
+  return typeof source.getSnapshot === 'function' && typeof source.subscribe === 'function'
+}
+
+/**
+ * Read the session-status table from one context.
+ * On DSH 0.3 the property access is the service `uiSession.sessionStatus`.
+ * Cordis throws when this fiber did not inject that name. `ctx.get` reads a
+ * provided service without an inject declaration. On DSH 0.2 the dotted
+ * service is not registered, so the property on `uiSession` is the table and
+ * `ctx.get` is undefined.
+ */
+function sessionStatusOf(ctx: ClientContext | undefined): ObservableSnapshotLike<SessionStatusSnapshot> | undefined {
+  if (ctx === undefined) return undefined
+  let uiSession: { sessionStatus?: unknown } | undefined
+  try {
+    uiSession = (ctx as unknown as { uiSession?: { sessionStatus?: unknown } }).uiSession
+  } catch (error) {
+    if (!isMissingInject(error, 'uiSession')) throw error
+  }
+  if (uiSession !== undefined) {
+    try {
+      if (isStatusSnapshot(uiSession.sessionStatus)) return uiSession.sessionStatus
+    } catch (error) {
+      if (!isMissingInject(error, 'uiSession.sessionStatus')) throw error
+    }
+  }
+  let get: unknown
+  try {
+    get = (ctx as { get?: unknown }).get
+  } catch (error) {
+    if (isMissingInject(error, 'get')) return undefined
+    throw error
+  }
+  if (typeof get !== 'function') return undefined
+  const viaService = (get as (name: string) => unknown).call(ctx, 'uiSession.sessionStatus')
+  return isStatusSnapshot(viaService) ? viaService : undefined
 }
 
 let sidebarSourceFailureLogged = false
@@ -177,6 +231,7 @@ function resolveSidebarSources(
   ownCtx: ClientContext | undefined,
   hostCtx: ClientContext,
   sessionId: SessionId,
+  sessionStatusCtx?: ClientContext,
 ): WatcherSidebarSources | undefined {
   try {
     const sessions = sidebarService(ownCtx, hostCtx, 'sessions') as
@@ -187,11 +242,12 @@ function resolveSidebarSources(
     const uiConversation = sidebarService(ownCtx, hostCtx, 'uiConversation') as {
       binding: (id: SessionId) => { snapshot: ObservableSnapshotLike<ConversationSnapshot> }
     }
-    const uiSession = sidebarService(ownCtx, hostCtx, 'uiSession') as {
-      sessionStatus: ObservableSnapshotLike<SessionStatusSnapshot>
-    }
     const conversation = uiConversation.binding(sessionId).snapshot
-    const status = uiSession.sessionStatus
+    // The 0.3 child is first: its fiber injected the dotted service, so the
+    // property read does not throw. The plugin context and the host ctx follow.
+    const status = sessionStatusOf(sessionStatusCtx)
+      ?? sessionStatusOf(ownCtx)
+      ?? sessionStatusOf(hostCtx)
     const stats = face.projections?.faceOf?.('sessionStats')
     const insights = face.projections?.faceOf?.('watcherInsights')
     const contextPressure = face.projections?.faceOf?.('contextPressure')
@@ -226,16 +282,18 @@ function waitingRoot(): ReactNode {
  * Better Sidebar 侧边栏页主体：复用会话头浮窗的工作路径与遥测 HUD，
  * 不挂载 Portal、触发按钮或拖拽外框。保持 visible=false 不启动时钟且不自动翻页。
  */
-export function WatcherSidebarTab({ ctx, ownCtx, sessionId, visible }: {
+export function WatcherSidebarTab({ ctx, ownCtx, sessionStatusCtx, sessionId, visible }: {
   ctx: ClientContext
   /** Watcher 自身上下文，优先于宿主上下文读取会话服务。 */
   ownCtx?: ClientContext
+  /** DSH 0.3 child that injected `uiSession.sessionStatus`, when that service exists. */
+  sessionStatusCtx?: ClientContext
   sessionId: SessionId
   visible: boolean
 }): ReactNode {
   const sources = useMemo(
-    () => resolveSidebarSources(ownCtx, ctx, sessionId),
-    [ownCtx, ctx, sessionId],
+    () => resolveSidebarSources(ownCtx, ctx, sessionId, sessionStatusCtx),
+    [ownCtx, ctx, sessionId, sessionStatusCtx],
   )
   const conversation = useObservableValue(sources?.conversation)
   const sessionSnapshot = useObservableValue(sources?.session)

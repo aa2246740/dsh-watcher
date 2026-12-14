@@ -4,6 +4,11 @@
 # or `pnpm install --frozen-lockfile` fails with ERR_PNPM_LOCKFILE_CONFIG_MISMATCH.
 autoInstallPeers: false
 
+# Allow day-zero official DeepSeek Harness RC/GA dev pins while keeping
+# pnpm 12's default 24h minimumReleaseAge for all third-party dependencies.
+minimumReleaseAgeExclude:
+  - '@deepseek-ai/*'
+
 # GHSA-g3hv-75wg-m249 (moderate, ReDoS in minimatch <11.0.1). Only the lint
 # toolchain uses minimatch: eslint 10.14 / @eslint/config-array 0.23.5 /
 # @typescript-eslint/typescript-estree 8.72 ask for ^10. Their releases that
