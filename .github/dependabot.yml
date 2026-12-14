@@ -33,8 +33,9 @@ updates:
       # the Harness release this plugin is adapted to and must match the peer
       # and engines.dsh ranges. Moving it is a manual adaptation, never a bot PR.
       - dependency-name: '@deepseek-ai/*'
-      # React is supplied by the DSH Host (React 18). A semver-major bump
-      # would typecheck against an API the runtime does not provide.
+      # React is externalized. The 0.3 host supplies React 19; 0.2 hosts
+      # supply React 18. Typecheck against the 0.3 host. A semver-major bump
+      # past that would typecheck against an API the adapted host does not provide.
       - dependency-name: react
         update-types:
           - version-update:semver-major

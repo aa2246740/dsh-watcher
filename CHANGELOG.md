@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.12.0 — 2026-12-14
+
+- Target official DeepSeek Harness **0.3.0-rc.1** (`dsh-v0.3.0-rc.1`, `@deepseek-ai/dsh@0.3.0-rc.1`, `@deepseek-ai/cordis@~4.2.0`, `@deepseek-ai/schemastery@~3.20.0`). Dev pins are `0.3.0-rc.1` and `@deepseek-ai/cordis` `4.2.0`. The cordis peer is `~4.0.4 || ~4.1.0 || ~4.2.0`. Client typecheck uses React 19.3 (`react` / `react-dom` `^19.3.1`, `@types/react` `~19.3.3`, `@types/react-dom` `~19.3.0`). The client bundle still externalizes React, so a 0.2 host keeps supplying React 18.
+- `@deepseek-ai/dsh-*` peers and `engines.dsh` are `>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0`. The 0.2 lines stay because the runtime calls did not have to fork. It accepts 0.3.0 from `rc.1` and stable `0.3.0`, and rejects `0.3.0` alphas and all of `0.3.1`. Checked on `0.3.0-rc.1`. The 0.2 lines were tested earlier on `0.2.0-rc.2`, `0.2.1-rc.5`, and `0.2.2-rc.5`.
+- `@deepseek-ai/dsh-client-ui-session@0.3.0-rc.1` no longer exports `SessionStatusSnapshot` or puts `useSessionStatus` on header props. Those moved to `@deepseek-ai/dsh-client-ui-session-status`, which the 0.3 web composition mounts as `ctx.uiSession.sessionStatus`. Watcher imports that client entry for types only. It is not a peer or a runtime dependency: 0.2 hosts still pass the same `useSessionStatus` prop from `dsh-client-ui-session`, and publishing a dependency on the new package would fail those installs.
+- `sessionProjections.register()` is still an awaitable handle. The registry now injects `sessionData` and keeps state cells there; `snapshot(session, keys)` forwards to `getProjections` and does not warn. Warm-up still awaits registration and then calls `snapshot(session, ['watcherInsights'])`. Host `sessions.list()` and client `sessions.binding(id).session` (`loadOlder`, `blank`, `running`, `hasMore`) are unchanged. Session list rows still carry `projections.values`, including summary key `watcherInsights`.
+- `@deepseek-ai/dsh-client-ui-primitives@0.3.0-rc.1` package root is a host `apply()` with no component exports. `./client` assigns the same names the browser module loader serves for the package root. `IconChevronRightOutlineRegular`, `IconRefreshOutlineRegular`, `IconCheckOutlineRegular`, and `IconCopyOutlineRegular` are still exported. `useAnchoredPosition` is still absent.
+- `settings.section`, `conversation.session.header.utilities`, `ConversationNodeDefinition`, and the folded session events (`request/header`, `request/context`, `user/message`, `assistant/attempt`, `assistant/message`, `tool/call`, `tool/result`, and the turn/step brackets) still match the existing calls. No fold or surface behavior change.
+- Watcher's `engines.node` stays `^22.19.0 || >=24.0.0`. Harness 0.3.0-rc.1 itself requires Node `^24.22.3 || >=26.13.1`.
+
 ## 0.11.0 — 2026-12-04
 
 - Redesign all six Watcher surfaces around the neutral light/dark token grammar: session-header trigger, work-picture floating popover, Better Sidebar Watcher tab, TimingPanel, ExecutionInspector / RequestInspector, and the Settings global insights page.

@@ -56,8 +56,11 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
 }
 /**
  * Register the Watcher fold and warm attached Sessions.
- * 0.2.2 returns an awaitable handle and asks callers to await it before
- * consumers read; 0.2.0/0.2.1 return a disposer, which `await` passes through.
+ * 0.2.2 and 0.3.0 return an awaitable handle and ask callers to await it
+ * before consumers read; 0.2.0/0.2.1 return a disposer, which `await` passes
+ * through. 0.3.0 stores the cells on `sessionData` and keeps
+ * `snapshot(session, keys)` as a forwarder to `getProjections`, so this
+ * warm-up still folds only `watcherInsights` on every accepted host.
  * Watcher keeps the default `summary: true`: Insights reads this key from
  * `session.list()` rows.
  */

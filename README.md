@@ -30,7 +30,7 @@ dsh plugin --profile web update dsh-watcher@latest
 
 这条官方 CLI 命令只写入 `web` profile，不能修改 Desktop App 的 profile；桌面端请使用上面的应用内“添加插件”向导。本发布已提交 `lib/`；普通使用不需要 clone、构建或安装 DSHX。
 
-需要 DeepSeek Harness **0.2.2-rc.5**（`@deepseek-ai/dsh@0.2.2-rc.5`，`dsh-v0.2.2-rc.5`），也兼容 0.2.0-rc.2 起的 0.2.0 / 0.2.1 线。`@deepseek-ai/dsh-*` 的 peer 与 `engines.dsh` 范围是 `>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0`：接受 0.2.0 从 **rc.2** 起的候选版、0.2.1 和 0.2.2 从 **rc.1** 起的候选版，以及稳定版 **0.2.0**、**0.2.1**、**0.2.2**；拒绝所有 alpha、**0.2.0-rc.1**，以及 **0.2.3** 的任何预发布或正式版。这样写是为了让 Harness 安装器（带 prerelease 比较）和 npm / pnpm 的 peer 检查（不带）得到同一个结论。实际测过的只有 **0.2.0-rc.2**、**0.2.1-rc.5**、**0.2.2-rc.5**，范围内其他版本未测。Node `^22.19.0` 或 `>=24`。
+需要 DeepSeek Harness **0.3.0-rc.1**（`@deepseek-ai/dsh@0.3.0-rc.1`，`@deepseek-ai/cordis@~4.2.0`，`@deepseek-ai/schemastery@~3.20.0`），也兼容 0.2.0-rc.2 起的 0.2.0 / 0.2.1 / 0.2.2 线。`@deepseek-ai/dsh-*` 的 peer 与 `engines.dsh` 范围是 `>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0`：接受 0.2.0 从 **rc.2** 起的候选版、0.2.1 和 0.2.2 从 **rc.1** 起的候选版、稳定版 **0.2.0**、**0.2.1**、**0.2.2**，以及 0.3.0 从 **rc.1** 起的候选版和稳定版 **0.3.0**；拒绝所有 alpha、**0.2.0-rc.1**、**0.2.3**、**0.3.0** 的 alpha，以及 **0.3.1** 的任何预发布或正式版。这样写是为了让 Harness 安装器（带 prerelease 比较）和 npm / pnpm 的 peer 检查（不带）得到同一个结论。本版本在 **0.3.0-rc.1** 上核对过类型、运行时导出和无头插件加载。0.2 线仍留在范围内，因为 `register`、`snapshot`、`useSessionStatus`、`sessions.list()`、`sessions.binding()` 和 primitives 的包根导入在 0.3.0-rc.1 上还是同一条调用；原先测过的是 **0.2.0-rc.2**、**0.2.1-rc.5**、**0.2.2-rc.5**。范围内其他版本未测。Watcher 自己的 Node 引擎仍是 `^22.19.0` 或 `>=24`。Harness 0.3.0-rc.1 本体要求 Node `^24.22.3` 或 `>=26.13.1`。
 
 DeepSeek Harness Web 的只读插件。点会话标题栏里的眼睛，把 Session 收成一张能折叠的工作路径：这轮走了几步、跑了几次、花了多久；再展开某一步看并行分支、工具结果，或一条默认折着的推理记录。
 
@@ -75,7 +75,15 @@ dsh plugin --profile web remove dsh-watcher
 
 交互约定在 [DESIGN.md](./DESIGN.md)。MIT。
 
-## 本次更新（0.11.0）
+## 本次更新（0.12.0）
+
+- 对齐官方 DeepSeek Harness **0.3.0-rc.1**（`@deepseek-ai/dsh@0.3.0-rc.1`，`@deepseek-ai/cordis@4.2.0`，`@deepseek-ai/schemastery@~3.20.0`）。`@deepseek-ai/dsh-*` 开发依赖固定到 `0.3.0-rc.1`，cordis peer 为 `~4.0.4 || ~4.1.0 || ~4.2.0`。客户端按 React 19.3 做类型检查，构建仍把 `react` 留在宿主模块表里。
+- `SessionStatusSnapshot` 和 `useSessionStatus` 改从 `@deepseek-ai/dsh-client-ui-session-status` 取类型。运行时仍是会话标题栏插槽上的 `useSessionStatus`，侧栏仍读 `ctx.uiSession.sessionStatus`。这个包没有写进 peer：0.2 宿主由 `dsh-client-ui-session` 提供同一个属性，而 0.2 的 registry 里没有 session-status 包；0.3 Web 组合会自己挂上它。
+- Host 端 `sessionProjections.register()` 在 0.3.0 仍要 `await`。状态格改由宿主的 `sessionData` 持有，`snapshot(session, keys)` 转发到 `getProjections`。预热继续只算 `watcherInsights`。`sessions.list()` 和客户端 `sessions.binding(id).session` 都还在。
+- primitives 的包根在 Node 里只导出空的 host `apply`。浏览器模块表仍把包根解析成 `/client` 的图标和阅读组件。四个图标名没变，`useAnchoredPosition` 仍然没有。
+- 会话事件、`settings.section`、对话节点定义和插槽注册与现有调用兼容。折叠和六个界面没有功能改动。
+
+## 0.11.0
 
 - 统一重构全部六个界面：会话顶栏 32×32 触发按钮、右上角锚定且支持左侧/底边/左下角拖拽缩放的工作图浮窗、Better Sidebar 独立工作图页、紧凑两行 HUD 与可折叠耗时对比面板、带面包屑与单请求估算费用的执行详情与请求透视，以及三标签页设置页（概览与趋势、消耗明细、配置与价格表）。
 - 检视区按浮窗实际宽度在 `< 780 px` 钻取单栏与 `>= 780 px` 双栏停靠间自动切换；在「逐项」与「归类」两种视图下点击告警的「定位现场」均直接选中并滚动到目标步骤。

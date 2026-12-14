@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'vitest'
 import { apply, inject } from '../src/dsh-watcher.ts'
@@ -169,7 +170,9 @@ test('every primitives name the built client reads is exported by the installed 
   for (const match of bundle.matchAll(new RegExp(`\\b${binding[1]}\\.([A-Za-z_$][\\w$]*)`, 'g'))) names.add(match[1])
   assert.ok(names.size > 0)
   const require = createRequire(import.meta.url)
-  const entry = await readFile(require.resolve('@deepseek-ai/dsh-client-ui-primitives'), 'utf8')
+  // 0.3.0-rc.1 makes the package root a host `apply()` entry. The browser
+  // module table serves the same names as `./client`, which assigns `exports.Name`.
+  const entry = await readFile(require.resolve('@deepseek-ai/dsh-client-ui-primitives/client'), 'utf8')
   const exported = new Set()
   for (const block of entry.matchAll(/export\s*\{([^}]+)\}/g)) {
     for (const part of block[1].split(',')) {
@@ -177,7 +180,20 @@ test('every primitives name the built client reads is exported by the installed 
       if (name) exported.add(name)
     }
   }
-  for (const name of names) assert.ok(exported.has(name), `${name} is read by lib/client.js and missing from the installed primitives exports`)
+  for (const match of entry.matchAll(/\bexports\.([A-Za-z_$][\w$]*)\s*=/g)) exported.add(match[1])
+  for (const name of names) assert.ok(exported.has(name), `${name} is read by lib/client.js and missing from the installed primitives client exports`)
+})
+
+test('0.3.0-rc.1 session status still publishes useSessionStatus and the status table', async () => {
+  const require = createRequire(import.meta.url)
+  const entry = require.resolve('@deepseek-ai/dsh-client-ui-session-status/client')
+  const types = await readFile(join(dirname(entry), 'types/client/status.d.ts'), 'utf8')
+  const sidebar = await readFile(new URL('../src/client/SidebarTab.tsx', import.meta.url), 'utf8')
+  assert.match(sidebar, /from '@deepseek-ai\/dsh-client-ui-session-status\/client'/)
+  assert.match(sidebar, /uiSession\.sessionStatus/)
+  assert.match(types, /useSessionStatus/)
+  assert.match(types, /SessionStatusSnapshot/)
+  assert.match(types, /pendingInteraction/)
 })
 
 test('the client no longer imports primitives that 0.2.2-rc.5 removed', async () => {
