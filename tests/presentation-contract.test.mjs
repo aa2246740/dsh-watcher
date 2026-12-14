@@ -31,11 +31,17 @@ test('the Markdown reader is supplied through the declared RC1 client injection'
     if (name.startsWith('@deepseek-ai/dsh-')) assert.equal(range, '>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0', name)
   }
   for (const [name, version] of Object.entries(pkg.devDependencies)) {
-    if (name.startsWith('@deepseek-ai/dsh-')) assert.equal(version, '0.3.0-rc.1', name)
+    if (name.startsWith('@deepseek-ai/dsh-')) assert.equal(version, '0.3.0-rc.2', name)
   }
   assert.equal(pkg.engines.dsh, '>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0')
   assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.0.4 || ~4.1.0 || ~4.2.0')
   assert.equal(pkg.devDependencies['@deepseek-ai/cordis'], '4.2.0')
+  assert.equal(
+    pkg.peerDependencies['@deepseek-ai/dsh-client-ui-session-status'],
+    '>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0',
+  )
+  assert.equal(pkg.peerDependenciesMeta['@deepseek-ai/dsh-client-ui-session-status'].optional, true)
+  assert.equal(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-session-status'), false)
   assert.equal(pkg.devDependencies.react, '^19.3.1')
   assert.equal(pkg.devDependencies['react-dom'], '^19.3.1')
   for (const icon of [

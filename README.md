@@ -30,7 +30,7 @@ dsh plugin --profile web update dsh-watcher@latest
 
 这条官方 CLI 命令只写入 `web` profile，不能修改 Desktop App 的 profile；桌面端请使用上面的应用内“添加插件”向导。本发布已提交 `lib/`；普通使用不需要 clone、构建或安装 DSHX。
 
-需要 DeepSeek Harness **0.3.0-rc.1**（`@deepseek-ai/dsh@0.3.0-rc.1`，`@deepseek-ai/cordis@~4.2.0`，`@deepseek-ai/schemastery@~3.20.0`），也兼容 0.2.0-rc.2 起的 0.2.0 / 0.2.1 / 0.2.2 线。`@deepseek-ai/dsh-*` 的 peer 与 `engines.dsh` 范围是 `>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0`：接受 0.2.0 从 **rc.2** 起的候选版、0.2.1 和 0.2.2 从 **rc.1** 起的候选版、稳定版 **0.2.0**、**0.2.1**、**0.2.2**，以及 0.3.0 从 **rc.1** 起的候选版和稳定版 **0.3.0**；拒绝所有 alpha、**0.2.0-rc.1**、**0.2.3**、**0.3.0** 的 alpha，以及 **0.3.1** 的任何预发布或正式版。这样写是为了让 Harness 安装器（带 prerelease 比较）和 npm / pnpm 的 peer 检查（不带）得到同一个结论。本版本在 **0.3.0-rc.1** 上核对过类型、运行时导出和无头插件加载。0.2 线仍留在范围内，因为 `register`、`snapshot`、`useSessionStatus`、`sessions.list()`、`sessions.binding()` 和 primitives 的包根导入在 0.3.0-rc.1 上还是同一条调用；原先测过的是 **0.2.0-rc.2**、**0.2.1-rc.5**、**0.2.2-rc.5**。范围内其他版本未测。Watcher 自己的 Node 引擎仍是 `^22.19.0` 或 `>=24`。Harness 0.3.0-rc.1 本体要求 Node `^24.22.3` 或 `>=26.13.1`。
+需要 DeepSeek Harness **0.3.0-rc.2**（`@deepseek-ai/dsh@0.3.0-rc.2`，`@deepseek-ai/cordis@~4.2.0`，`@deepseek-ai/schemastery@~3.20.0`），也兼容 0.2.0-rc.2 起的 0.2.0 / 0.2.1 / 0.2.2 线。`@deepseek-ai/dsh-*` 的 peer 与 `engines.dsh` 范围是 `>=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.1 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0`：接受 0.2.0 从 **rc.2** 起的候选版、0.2.1 和 0.2.2 从 **rc.1** 起的候选版、稳定版 **0.2.0**、**0.2.1**、**0.2.2**，以及 0.3.0 从 **rc.1** 起的候选版和稳定版 **0.3.0**；拒绝所有 alpha、**0.2.0-rc.1**、**0.2.3**、**0.3.0** 的 alpha，以及 **0.3.1** 的任何预发布或正式版。这样写是为了让 Harness 安装器（带 prerelease 比较）和 npm / pnpm 的 peer 检查（不带）得到同一个结论。本版本在 **0.3.0-rc.2** 上核对过类型、Cordis 注入和运行时导出。0.2 线仍留在范围内，因为 `register`、`snapshot`、`useSessionStatus`、`sessions.list()`、`sessions.binding()` 和 primitives 的包根导入在 0.3.0-rc.2 上还是同一条调用；原先测过的是 **0.2.0-rc.2**、**0.2.1-rc.5**、**0.2.2-rc.5**。范围内其他版本未测。稳定版 **0.3.0** 还没发布，范围检查是 semver。Watcher 自己的 Node 引擎仍是 `^22.19.0` 或 `>=24`。Harness 0.3.0-rc.2 本体要求 Node `^24.22.3` 或 `>=26.13.1`。
 
 DeepSeek Harness Web 的只读插件。点会话标题栏里的眼睛，把 Session 收成一张能折叠的工作路径：这轮走了几步、跑了几次、花了多久；再展开某一步看并行分支、工具结果，或一条默认折着的推理记录。
 
@@ -74,6 +74,13 @@ dsh plugin --profile web remove dsh-watcher
 设置页和会话 HUD 的 Token 总数旁有 **估算费用**（不是「总价值」）。按模型的输入 / 输出 / 缓存桶对照 `pricing/models.yaml` 计价；缺行显示 **未知**，不会当成 $0。部分已知时主数字只显示已标价金额，未标价写在脚注。这是估算，不是账单。默认表含 DeepSeek、MiniMax、OpenAI、Anthropic、Gemini、Grok、GLM、Qwen 主流行，不联网。设置里打开的是当前生效价格表；保存只把改动过的行写入 `localStorage` 键 `dsh-watcher:pricing-override:v1`。欢迎对默认表提 PR。
 
 交互约定在 [DESIGN.md](./DESIGN.md)。MIT。
+
+## 本次更新（0.12.1）
+
+- 开发依赖从 `@deepseek-ai/dsh-*@0.3.0-rc.1` 升到 `0.3.0-rc.2`。`@deepseek-ai/cordis` 仍是 `4.2.0`。`engines.dsh` 和 `@deepseek-ai/dsh-*` 的 peer 范围不变，接受 `0.3.0-rc.2` 和稳定版 `0.3.0`。
+- DSH 0.3 把 `ctx.uiSession.sessionStatus` 拆成 Cordis 服务 `uiSession.sessionStatus`。没有声明 inject 就读它会抛 `cannot get property "uiSession.sessionStatus" without inject`，Better Sidebar 的 Watcher 页会停在等待画面。Cordis 4.0–4.2 把每个 inject 名字都当成必需，所以这个名字不能写进顶层 `inject`，否则 0.2 宿主上插件不会启动。侧栏在 0.3 上通过只在该服务存在时才运行的嵌套 inject 读取，读属性失败时改走 `ctx.get`。0.2 仍读 `uiSession` 上的原属性。
+- 会话标题栏只在插槽真的传入 `useSessionStatus` 时才调用它。状态表没挂上时不再抛 `useSessionStatus is not a function`。
+- `@deepseek-ai/dsh-client-ui-session-status` 是可选 peer，不进 `dsh.client.inject`。0.2 的 Web 组合没有这一行，写进启动边会卡住 0.2 宿主。运行时 bundle 不引用这个包。
 
 ## 本次更新（0.12.0）
 

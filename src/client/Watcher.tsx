@@ -1420,6 +1420,18 @@ function PhaseOverview({
   )
 }
 
+/**
+ * The header slot passes `useSessionStatus`. A host that has not mounted the
+ * status table omits the prop; calling it would throw.
+ */
+export function pendingInteractionOf(
+  useSessionStatus: ((select: (state: any) => any) => any) | undefined,
+  sessionId: SessionId,
+) {
+  if (typeof useSessionStatus !== 'function') return undefined
+  return useSessionStatus((state: any) => state.get(sessionId)?.pendingInteraction)
+}
+
 /** Native session-header utility: exact work picture, typed evidence, no steering. */
 export function Watcher(props: WatcherProps) {
   const conversation = props.useConversation((state: any) => state)
@@ -1453,7 +1465,7 @@ function ReadyWatcher({
   views,
 }: WatcherProps & Pick<WatcherSnapshot, 'chat' | 'views'>) {
   const sessionSnapshot = useSession((state: any) => state)
-  const pending = useSessionStatus((state: any) => state.get(sessionId)?.pendingInteraction)
+  const pending = pendingInteractionOf(useSessionStatus, sessionId)
   const snapshot = useMemo<WatcherSnapshot>(() => ({
     views,
     chat,

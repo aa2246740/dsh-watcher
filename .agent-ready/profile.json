@@ -52,7 +52,7 @@
   "must_read": ["AGENTS.md", "README.md"],
   "knowledge": {
     "constraints": "AGENTS.md#Data and logs",
-    "decisions": "README.md#本次更新（0.12.0）"
+    "decisions": "README.md#本次更新（0.12.1）"
   },
   "authority": {
     "source": "AGENTS.md#Data and logs",
@@ -61,7 +61,7 @@
   "alignment_records": "records/",
   "temp_roots": ["lib/types/", "coverage/"],
   "budgets": {
-    "must_read_bytes": 27176,
+    "must_read_bytes": 18594,
     "untracked_max": 50,
     "worktrees_max": 5
   }

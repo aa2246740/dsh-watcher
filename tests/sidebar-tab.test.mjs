@@ -101,6 +101,8 @@ test('the client keeps betterSidebar off its top-level injection surface', async
   const source = readFileSync(INDEX_SOURCE, 'utf8')
   const pkg = JSON.parse(readFileSync(PACKAGE_SOURCE, 'utf8'))
   assert.match(source, /export const inject = \['slots', 'sessions', 'uiConversation', 'uiSession'\]/)
+  assert.match(source, /ctx\.inject\(\['uiSession\.sessionStatus'\]/)
+  assert.doesNotMatch(source, /inject = \[[^\]]*uiSession\.sessionStatus/)
   assert.doesNotMatch(source, /inject = \[[^\]]*betterSidebar/)
   // The optional integration stays out of the client bundle surface: no
   // value or type import of the peer anywhere in the client sources, and no
@@ -123,7 +125,7 @@ test('without betterSidebar the registration is a no-op that never throws', () =
   const index = loadModule('../src/client/index.tsx', { './SidebarTab.tsx': sidebar })
   const { ctx, state } = fakeContext()
   assert.doesNotThrow(() => index.apply(ctx))
-  assert.deepEqual(state.injectCalls, [['remote', 'remote.session'], ['betterSidebar']])
+  assert.deepEqual(state.injectCalls, [['remote', 'remote.session'], ['uiSession.sessionStatus'], ['betterSidebar']])
   assert.ok(state.slotInjects.includes('conversation.session.header.utilities'))
   assert.equal(state.effectDisposers.length, 0)
 })

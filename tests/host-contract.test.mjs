@@ -170,7 +170,7 @@ test('every primitives name the built client reads is exported by the installed 
   for (const match of bundle.matchAll(new RegExp(`\\b${binding[1]}\\.([A-Za-z_$][\\w$]*)`, 'g'))) names.add(match[1])
   assert.ok(names.size > 0)
   const require = createRequire(import.meta.url)
-  // 0.3.0-rc.1 makes the package root a host `apply()` entry. The browser
+  // 0.3 makes the package root a host `apply()` entry. The browser
   // module table serves the same names as `./client`, which assigns `exports.Name`.
   const entry = await readFile(require.resolve('@deepseek-ai/dsh-client-ui-primitives/client'), 'utf8')
   const exported = new Set()
@@ -184,7 +184,7 @@ test('every primitives name the built client reads is exported by the installed 
   for (const name of names) assert.ok(exported.has(name), `${name} is read by lib/client.js and missing from the installed primitives client exports`)
 })
 
-test('0.3.0-rc.1 session status still publishes useSessionStatus and the status table', async () => {
+test('0.3.0-rc.2 session status still publishes useSessionStatus and the status table', async () => {
   const require = createRequire(import.meta.url)
   const entry = require.resolve('@deepseek-ai/dsh-client-ui-session-status/client')
   const types = await readFile(join(dirname(entry), 'types/client/status.d.ts'), 'utf8')
